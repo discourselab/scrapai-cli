@@ -67,36 +67,67 @@ def crawl_files(spider_dir):
 # "true dupes" always equals what this collapses.
 
 
+def _lines(path):
+    """Yield (byte_offset, text) for each non-blank line of `path`. Read in binary so the
+    offset can be seeked back to at write time; decoded exactly as before (utf-8,
+    errors=replace, trailing newline stripped)."""
+    off = 0
+    with open(path, "rb") as fh:
+        for raw in fh:
+            start, off = off, off + len(raw)
+            s = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if s.strip():
+                yield start, s
+
+
 def dedupe(files, latest_only=False):
-    """Return (total_rows, {key: line}); latest occurrence kept per key.
+    """Return (total_rows, {key: (file_index, byte_offset)}); latest occurrence kept per key.
+
+    Only each kept row's LOCATION is held in memory, never its text, so memory scales
+    with the row count (~100 bytes a row) rather than the crawl's size on disk: a
+    multi-GB crawl file no longer has to fit in RAM. `write_rows` copies the kept lines
+    from disk afterwards.
 
     latest_only=False (default): key = (url, fingerprint) — collapses identical
       re-scrapes but keeps genuinely-changed versions of a URL.
     latest_only=True: key = url — newest row per URL, drops older versions.
     No-URL / unparseable rows are always kept (unique per-line key).
     """
-    uniq = {}  # key -> line (dict preserves first-seen order)
+    uniq = {}  # key -> (file index, byte offset); dict preserves first-seen order
     n = 0  # row counter: the returned total AND the unique-key suffix
-    for f in files:
-        with open(f, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                s = line.rstrip("\n")
-                if not s.strip():
-                    continue
-                n += 1
-                try:
-                    rec = json.loads(s)
-                except json.JSONDecodeError:
-                    uniq[f"__bad__{n}"] = s  # keep malformed verbatim
-                    continue
-                url = rec.get("url")
-                if not url:
-                    uniq[f"__noURL__{n}"] = s
-                elif latest_only:
-                    uniq[url] = s  # last wins → newest
-                else:
-                    uniq[(url, _fingerprint(rec))] = s  # keep distinct versions
+    for fi, f in enumerate(files):
+        for off, s in _lines(f):
+            n += 1
+            loc = (fi, off)
+            try:
+                rec = json.loads(s)
+            except json.JSONDecodeError:
+                uniq[f"__bad__{n}"] = loc  # keep malformed verbatim
+                continue
+            url = rec.get("url")
+            if not url:
+                uniq[f"__noURL__{n}"] = loc
+            elif latest_only:
+                uniq[url] = loc  # last wins → newest
+            else:
+                uniq[(url, _fingerprint(rec))] = loc  # keep distinct versions
     return n, uniq
+
+
+def write_rows(out_path, sources, locations):
+    """Write the line at each (file_index, byte_offset) of `sources`, in order, to
+    `out_path` — the same text `dedupe` parsed, one row per line."""
+    handles = [open(src, "rb") for src in sources]
+    try:
+        with open(out_path, "w", encoding="utf-8") as out:
+            for fi, off in locations:
+                fh = handles[fi]
+                fh.seek(off)
+                raw = fh.readline()
+                out.write(raw.decode("utf-8", errors="replace").rstrip("\r\n") + "\n")
+    finally:
+        for fh in handles:
+            fh.close()
 
 
 def run(project, opts):
@@ -141,8 +172,8 @@ def run(project, opts):
         # the consolidated result fresh to the newest file's (now-freed) name.
         for o in files:
             os.replace(o, o + ".superseded")
-        with open(newest, "w", encoding="utf-8") as fh:
-            fh.writelines(s + "\n" for s in uniq.values())
+        # the rows are read back from the renamed originals, so nothing is held in memory
+        write_rows(newest, [o + ".superseded" for o in files], uniq.values())
         print("  done (originals kept as *.superseded)")
         results.append(
             {
