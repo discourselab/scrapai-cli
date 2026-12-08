@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, nullcontext, redirect_stdout
 
 from core.quality._env import DATA_DIR
@@ -28,6 +29,9 @@ from .spiders_db import audit_dir, load_spiders, project_exists
 
 DEFAULT_PER_CAP = 80  # max sitemap fetches per spider
 DEFAULT_GLOBAL_CAP = 2000  # max sitemap fetches overall
+COMPLIANCE_WORKERS = (
+    6  # sites captured at once; each site's own fetches stay sequential
+)
 
 
 @contextmanager
@@ -270,6 +274,7 @@ def run(project, opts):
             flush=True,
         )
         seen_dom, n_cap, n_fail, n_skip = set(), 0, 0, 0
+        jobs = []  # (host, browser) — one entry per distinct domain still to capture
         for name in sorted(spiders):
             host = cc.norm_domain(spiders[name].get("host") or "")
             if not host or host == "web.archive.org" or host in seen_dom:
@@ -281,24 +286,39 @@ def run(project, opts):
             ):
                 n_skip += 1
                 continue  # already captured, or a known failure we deliberately don't retry
+            jobs.append((host, spiders[name].get("browser", False)))
+
+        def _capture_one(job):
+            host, browser = job
             try:
-                # per-organisation capture is chatty; swallow its stdout unless
-                # --verbose (the start + summary lines below are the progress).
-                sink = nullcontext() if verbose else redirect_stdout(io.StringIO())
-                with sink:
-                    status = cc.capture(
-                        host,
-                        project,
-                        browser=spiders[name].get("browser", False),
-                        proxy="auto",
-                        update=args.refresh_compliance,
-                        reset=getattr(args, "reset", False),
-                    )
+                return cc.capture(
+                    host,
+                    project,
+                    browser=browser,
+                    proxy="auto",
+                    update=args.refresh_compliance,
+                    reset=getattr(args, "reset", False),
+                )
             except Exception as e:  # a crash counts as a failed attempt
                 cc.mark_capture_failed(project, host, f"capture crashed: {e!r}")
-                status = "failed"
-            n_cap += status == "ok"
-            n_fail += status == "failed"
+                return "failed"
+
+        # Different sites run in parallel; each site's own fetches stay sequential inside
+        # capture() (one request at a time per site), and each domain is in the list once.
+        # per-organisation capture is chatty; swallow its stdout unless --verbose. The
+        # stdout swap is process-wide, so it wraps the whole pool, never one thread.
+        sink = nullcontext() if verbose else redirect_stdout(io.StringIO())
+        with sink, ThreadPoolExecutor(max_workers=COMPLIANCE_WORKERS) as pool:
+            futures = {pool.submit(_capture_one, j): j[0] for j in jobs}
+            for i, fut in enumerate(as_completed(futures), 1):
+                status = fut.result()
+                n_cap += status == "ok"
+                n_fail += status == "failed"
+                print(
+                    f"      [{i}/{len(jobs)}] {futures[fut]}: {status}",
+                    file=sys.__stdout__,
+                    flush=True,
+                )
         print(
             f"      compliance: {n_cap} captured, {n_fail} failed, "
             f"{n_skip} skipped (already done / known-failed)",
