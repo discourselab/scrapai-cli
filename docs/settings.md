@@ -210,14 +210,14 @@ Controls what happens when the crawl encounters a PDF link. Default is `links_on
 ```json
 { "PDF_MODE": "links_only" }
 ```
-`links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, or the URL for a share link, empty content, `metadata_json.content_type = "pdf"`) without downloading the file.
+`links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, or the URL when the path does not end in `.pdf`, empty content, `metadata_json.content_type = "pdf"`) without downloading the file.
 
 ```json
 { "PDF_MODE": "extract" }
 ```
 `extract` follows each `.pdf` link, downloads it, and extracts its text via `pypdfium2`. Born-digital PDFs only — there is no OCR, so a scanned/image-only PDF (no text layer) gracefully falls back to a URL-only item with empty content, as do unparseable bytes or a missing `pypdfium2`.
 
-In `links_only` mode, Google Drive file links and SharePoint PDF share links (`:b:`) are also recorded, though their URLs carry no `.pdf`. Drive links are normalised to `https://drive.google.com/file/d/<id>/view`. Drive does not show the file type in the link, so a Drive row may not be a PDF; this is an accepted trade-off. Drive rows carry `"type_unverified": true` in `metadata_json` so they can be filtered or checked later. `extract` mode neither follows nor records these links, so switching a spider to `extract` drops them.
+In `links_only` mode, some PDF links whose path does not end in `.pdf` are also recorded: Google Drive file links (normalised to `https://drive.google.com/file/d/<id>/view`), SharePoint PDF share links (`:b:`), mega.nz file links with their `#key` (`https://mega.nz/file/<id>#<key>`), 4shared PDF previews (`/web/preview/pdf/<id>`), WP Download Manager links (recorded as `<path>?wpdmdl=<id>`, other parameters dropped), Plone `…/@@download/file` links, and file handlers whose query carries a relative `.pdf` path (`/File/?path=…/report.pdf`, recorded as linked). A `.pdf` wrapped by `google.com/url` or `docs.google.com/viewer` is recorded as the inner PDF URL. A link whose last path segment has another file extension (`.zip`, `.docx`, `.html`, …) is never recorded this way. Drive, mega, WP Download Manager and Plone links do not show the file type, so such a row may not be a PDF; this is an accepted trade-off, and those rows carry `"type_unverified": true` in `metadata_json` so they can be filtered or checked later. Rule-based spiders do not follow `?wpdmdl=` links in this mode. `extract` mode neither follows nor records these links, so switching a spider to `extract` drops them.
 
 ## Infinite scroll
 
