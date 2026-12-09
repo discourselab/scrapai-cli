@@ -119,4 +119,8 @@ print("status", status, "bytes", len(html), "title", title)
 # /cdn-cgi/challenge-platform script sits on real pages.
 # Judge by status + title + whether the page body is there.
 # Browser mode has no HTTP status; judge it by title and body.
-print("is_blocked", is_blocked(status, html) if status else "n/a")
+print(
+    "is_blocked",
+    is_blocked(status, html) if status else "n/a",
+    "(a hint only: judge by status, title and body)",
+)
