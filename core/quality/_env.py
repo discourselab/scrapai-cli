@@ -37,6 +37,18 @@ DATA_DIR = (
 )
 
 
+def project_slug(project):
+    """Filesystem-safe token for a project name used INSIDE a filename.
+
+    Project names can be hierarchical (e.g. 'openclimate_index/policy'). The
+    per-project output directory keeps that nesting (data/<project>/_audit/),
+    but a report *filename* like audit_<project>.md must not re-introduce the
+    '/' — that would point the write at a nonexistent subdirectory and crash.
+    Collapse path separators to underscores for the filename component only.
+    """
+    return project.replace(os.sep, "_").replace("/", "_")
+
+
 class ScrapaiCliError(RuntimeError):
     """The ./scrapai subprocess failed (distinct from an empty result)."""
 

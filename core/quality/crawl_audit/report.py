@@ -6,6 +6,7 @@ import html
 import json
 import os
 
+from core.quality._env import project_slug
 from .scoring import NO_OUTCOME, PER_ATTEMPT_MARK
 from .spiders_db import audit_dir
 from .text import (
@@ -160,7 +161,7 @@ def write_header(fh, project, rows, config_warnings):
     fh.write(
         "**Regenerate:** use `./scrapai audit` for the full run — it rebuilds this "
         "markdown, the CSVs, **and** the interactive HTML dashboard "
-        f"(`_audit/dashboard_{project}.html`):\n\n"
+        f"(`_audit/dashboard_{project_slug(project)}.html`):\n\n"
     )
     fh.write("```bash\n")
     fh.write(
@@ -397,7 +398,7 @@ def write_outputs(project, rows, config_warnings=(), compliance=None):
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     srt = sorted(rows, key=lambda r: r["spider"].lower())
 
-    with open(os.path.join(out, f"audit_{project}.md"), "w") as fh:
+    with open(os.path.join(out, f"audit_{project_slug(project)}.md"), "w") as fh:
         write_header(fh, project, rows, config_warnings)
         write_status_summary(fh, counts)
         write_dupes_section(fh, project, rows)
@@ -443,7 +444,7 @@ def write_compliance_section(fh, project, compliance):
         "open/permissive · ⚪ no grant · 🔎 unverifiable · ❓ not checked. `notes`: ⚠ "
         "conflict (crawl-vs-independent), AI-scrape / AI-reuse (MR = machine-readable, "
         "ToS = legal-only), llms✓/llms✗, check-behind-crawl. **Full evidence, quoted "
-        f"clauses and the cross-check:** `_audit/compliance_{project}.md`.\n\n"
+        f"clauses and the cross-check:** `_audit/compliance_{project_slug(project)}.md`.\n\n"
     )
     fh.write("| | spider | checked | access | reuse | licence | notes |\n")
     fh.write("|---|---|---|---|---|---|---|\n")

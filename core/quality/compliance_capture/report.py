@@ -8,7 +8,7 @@ import os
 import re
 from urllib.parse import urlparse
 
-from core.quality._env import DATA_DIR, project_root
+from core.quality._env import DATA_DIR, project_root, project_slug
 
 from .assess import (
     CRAWL_COLOR_ORDER,
@@ -927,7 +927,7 @@ def write_report(project, data=None):
     lines += _cross_check_section(captured, crawl_sorted)
     lines += _crawl_details_section(project, crawl_flagged)
 
-    path = os.path.join(out_dir, f"compliance_{project}.md")
+    path = os.path.join(out_dir, f"compliance_{project_slug(project)}.md")
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     return path

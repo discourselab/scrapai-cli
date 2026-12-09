@@ -35,7 +35,7 @@ from collections import Counter
 from datetime import datetime
 from urllib.parse import urlparse
 
-from core.quality._env import DATA_DIR
+from core.quality._env import DATA_DIR, project_slug
 from core.quality import _env
 from core.quality.corpus import host_in_domains, is_pdf_row, median, url_host
 
@@ -534,14 +534,14 @@ def _write_markdown(project, rows, out_dir, thin_chars):
             lines.append(f'- Newest item stamp: {r["newest"]}')
         lines.append("")
 
-    out = os.path.join(out_dir, f"overview_{project}.md")
+    out = os.path.join(out_dir, f"overview_{project_slug(project)}.md")
     with open(out, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))
     return out
 
 
 def _write_csv(project, rows, out_dir):
-    out = os.path.join(out_dir, f"overview_{project}.csv")
+    out = os.path.join(out_dir, f"overview_{project_slug(project)}.csv")
     cols = [
         "spider",
         "host",
