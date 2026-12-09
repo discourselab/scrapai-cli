@@ -65,7 +65,7 @@ You build every spider by walking the **4-phase path in §5**. That path is the 
 Non-negotiable. Everything else in this file assumes these.
 
 1. **Always pass `--project <name>`** on `inspect`, spider, queue, crawl, show, and export commands. `inspect` silently defaults to `default` — omit `--project` and every `page.html`/`page.png` scatters into `data/default/`, away from your spider's folder.
-2. **`crawl` without `--limit` is a production crawl** — it auto-detaches via Pueue (§6.4), runs for hours/days, and hammers the site. Use `--limit 5` for your own quick tests. Launch a production (no-`--limit`) crawl **only after the Phase 4 test passes and the user confirms** — detaching makes it non-blocking, not free.
+2. **`crawl` without `--limit` is a production crawl** — it auto-detaches via Pueue (§6.4), runs for hours/days, and hammers the site. Use `--limit 5` for your own quick tests. Launch a production (no-`--limit`) crawl **only after the Phase 4 test passes and the user confirms** — detaching makes it non-blocking, not free. `/project-seed` and `/project-review` brief the user on what they will run without asking; the user's explicit go at that point is this confirmation, for the crawls those skills' rules allow.
 3. **Never read HTML files with Read/Grep.** See a page only through `inspect`, `analyze`, `extract-urls`, `try`. *Only exception:* `page.png` screenshots from `inspect --screenshot` — Read those to *see* the page.
 4. **Never skip phases.** Walk §5 in order, 1 → 2 → 3 → 4; each phase's "Done when" is the gate into the next.
 5. **Run commands one at a time.** Never chain with `&&`; read each output before the next command.
@@ -88,6 +88,8 @@ Non-negotiable. Everything else in this file assumes these.
 | `echo >` / heredocs | Write / Edit |
 | `python` / `python3` | `./scrapai analyze` |
 | `mkdir` | (directories are auto-created by the inspector) |
+
+Exception: the review skills' helper scripts run as `.venv/bin/python .claude/tools/<script>.py`, as the skills say.
 
 ---
 
@@ -270,13 +272,13 @@ For content behind a login (paywalls, members-only, social). **scrapai never typ
 - **You cannot log in for the user.** When a site needs auth: run `session login <domain>`, then **tell the user to log in and close the window**, then proceed. (Server with no display → the remote-login flow is not built yet; the user logs in on a machine with a display and the file is reused.)
 
 ### 6.9 Quality: audit, overview & dedupe
-Project-wide quality lenses over `data/<project>/` crawl output. Full reference: [docs/quality.md](docs/quality.md); the paired agent skills (`/spider-review`, `/spider-align`, `/spider-slow`) are in [docs/skills-overview.md](docs/skills-overview.md).
+Project-wide quality lenses over `data/<project>/` crawl output. Full reference: [docs/quality.md](docs/quality.md). The skills that act on it, `/project-new` → `/project-seed` → `/project-review` (calling `/spider-review`, `/spider-slow` and `/subset-portal`), are in [docs/skills-overview.md](docs/skills-overview.md). Both project skills start by briefing the user and run only after an explicit go; run alone, `/spider-review` and `/spider-slow` propose and wait.
 
 - `audit --project <name>` — **read-only.** Per-spider coverage + extraction scoring (`crawl_audit.csv` / `audit_<project>.md`), compliance lenses, and a self-contained HTML dashboard `_audit/dashboard_<project>.html` (tabs: Coverage · Compliance). Classifies every spider into status groups (`ok` / `manual review` / `too few pages` / `incomplete` / `extraction broken`). Uses crawl-recorded stats (`_audit/crawl_stats/`) when present; falls back to fetching sitemaps. Flags: `--no-compliance`, `--no-fetch` / `--fetch-all`, `--only <spider>` (recompute just those; other spiders' rows carry over so the report stays project-wide), `--no-html`, `--refresh` / `--reset`.
 - `overview --project <name> [--only <spider>] [--thin-chars N]` — **read-only.** Per-spider content profile: sections, date span + per-year histogram + null %, field coverage, thin/constant/off-domain checks. PDF rows are profiled separately (URL-only by design, never counted as thin).
 - `dedupe --project <name> [--only <spider>] [--latest-only]` — the ONE **mutating** command, kept separate so the audit never rewrites data. Consolidates each spider's `crawls/*.jsonl`; originals kept as `*.superseded` (reversible).
 - **PDF rows:** under the default `PDF_MODE=links_only`, every PDF link on a crawled page becomes its own URL-only row (`metadata_json.content_type="pdf"`, `found_on` provenance). The audit judges extraction over HTML rows only and counts the PDF harvest per spider (same-org vs external derived from `allowed_domains`). Do not add per-spider `pdf_urls` extraction directives — harvesting is framework-level.
-- **Review records are human calls:** you may SUGGEST `_audit/audit_notes.json` / `audit_sitemap_skip.json` entries, but never write them without explicit user approval.
+- **Review records are human calls:** you may SUGGEST `_audit/audit_notes.json` / `audit_sitemap_skip.json` entries, but never write them without explicit user approval, such as the go given when `/project-seed` or `/project-review` starts, which covers entries where the evidence is clear.
 
 ---
 

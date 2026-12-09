@@ -57,8 +57,8 @@ mask broken selectors):
 
 | Status | Meaning | Next step |
 |---|---|---|
-| `extraction broken` | pages reached but content came back empty — selectors wrong, or a Cloudflare/decode/DeltaFetch artifact | `/spider-repair` |
-| `incomplete` | ran but fell short — verified coverage < 90%, or the DeltaFetch cache holds far more than the output (`deltafetch-stale`) | `/spider-repair`, then re-crawl |
+| `extraction broken` | pages reached but content came back empty — selectors wrong, or a Cloudflare/decode/DeltaFetch artifact | `/spider-review` |
+| `incomplete` | ran but fell short — verified coverage < 90%, or the DeltaFetch cache holds far more than the output (`deltafetch-stale`) | `/spider-review`, then re-crawl |
 | `too few pages` | little/no output — `never-ran` (no production crawl yet) vs `ran-empty` (ran, produced 0) vs `small/partial` | full crawl, or `/spider-review` triage |
 | `manual review` | extraction works and it ran, but a concern flag means coverage/quality isn't auto-verified | `/spider-review`, then record the verdict |
 | `ok` | passed everything (`✓ reviewed` when promoted by a human note) | — |
@@ -231,13 +231,14 @@ exactly what dedupe collapses.
 
 ## Workflow with the maintenance skills
 
-The audit classifies; the `spider-*` skills act (propose-then-approve, spider
-config only — see [skills-overview.md](skills-overview.md)):
+The audit classifies; the skills act (spider config only — see
+[skills-overview.md](skills-overview.md)):
 
 ```
 ./scrapai audit --project <p>
+   ├─ whole project, to closed       → /project-review <p>   (every spider reviewed once)
    ├─ ANY problem group              → /spider-review <p>    (repair or triage per bucket)
-   ├─ conventions changed            → /spider-align <p>     (whole-project sweep)
+   ├─ crawl slow / stalled / refused → /spider-slow <p> <s>
    └─ dupey spiders                  → ./scrapai dedupe <copy-paste from dashboard>
 ```
 
