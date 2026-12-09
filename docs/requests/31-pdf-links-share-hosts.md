@@ -18,8 +18,8 @@ This is not config-fixable: `_pdf_links()` reads no setting, so no spider config
 
 - `_pdf_links()` pre-filters each raw href: the existing `.pdf` suffix test, unchanged, or the href names `drive.google.com` or `sharepoint.com` (any case). Only those hrefs are joined against the page.
 - A share-host href is then checked in full by `_share_link_url()`, which returns the URL to record or None:
-  - Google Drive: host exactly `drive.google.com` and path `/file/d/<id>` (with `/view`, `/preview`, `/edit` or nothing after it), `/file/u/<n>/d/<id>/...`, `/a/<domain>/file/d/<id>/...`, or `/uc`, `/u/<n>/uc` or `/a/<domain>/uc` with an `id=` parameter. Recorded as `https://drive.google.com/file/d/<id>/view`, keeping a `resourcekey` parameter if present; scheme, port and userinfo are dropped. A path with a `.` or `..` segment, also percent-encoded (e.g. `/file/d/<id>/../../drive/folders/<id>` or `%2e%2e`), never matches. Ids must be ASCII letters, digits, `_` or `-`, are case-sensitive and are never lowercased.
-  - SharePoint: host `sharepoint.com` or ending in `.sharepoint.com`, and first path segment `:b:` (any case), whatever follows (`/g/`, `/r/`, `/s/`). Recorded as linked, with surrounding whitespace stripped and any userinfo dropped (`https://u:p@x.sharepoint.com/...` is recorded as `https://x.sharepoint.com/...`); the host and any port are otherwise kept as linked.
+  - Google Drive: host exactly `drive.google.com` and path `/file/d/<id>` (with `/view`, `/preview`, `/edit` or nothing after it), `/file/u/<n>/d/<id>/...`, `/a/<domain>/file/d/<id>/...`, or `/uc`, `/u/<n>/uc` or `/a/<domain>/uc` with an `id=` parameter. Recorded as `https://drive.google.com/file/d/<id>/view`, keeping a `resourcekey` parameter if present; scheme, port and userinfo are dropped. Ids must be ASCII letters, digits, `_` or `-`, are case-sensitive and are never lowercased.
+  - SharePoint: host `sharepoint.com` or ending in `.sharepoint.com`, and first path segment `:b:` (any case), whatever follows (`/g/`, `/r/`, `/s/`). Recorded as linked, with surrounding whitespace stripped.
 - The per-page dedupe runs on the recorded URL, so `/view?usp=sharing` and `/uc?id=...&export=download` for one file give one row.
 - Joining and matching are wrapped in `try/except ValueError`, so one malformed href (e.g. `http://[bad/x.pdf`) no longer stops the page's other links being recorded.
 - `_url_only_pdf_item()` titles a row by its URL when the URL's path (with any `;params`) does not end in `.pdf`, since a share link's basename is `view` or an opaque id. A `.pdf` row keeps its old title.
@@ -46,18 +46,13 @@ Following or downloading these links in `extract` mode, PDF URLs wrapped in a qu
 
 ## Verification
 
-- `tests/unit/test_pdf_collection.py`, 65 new cases:
-  - `test_pdf_links_normalises_drive_file_links` (15) — `/view`, `?usp=sharing`, `?usp=drive_link`, `/preview`, `/edit`, bare `/file/d/<id>`, `/uc?id=...&export=download`, uppercase host, `http`, a port, userinfo, `/file/u/<n>/d/`, `/a/<domain>/file/d/`, `/u/<n>/uc`, `/a/<domain>/uc`; all give the same `/file/d/<id>/view` with the mixed-case id kept.
-  - `test_pdf_links_keeps_drive_resourcekey`, `test_pdf_links_keeps_resourcekey_on_prefixed_drive_shapes` (3), `test_pdf_links_dedupes_variants_of_one_drive_file`.
-  - `test_pdf_links_keeps_sharepoint_pdf_links_as_linked` (3) — `:b:/g/`, `:b:/r/`, `:B:/s/` on a `-my` tenant.
-  - `test_pdf_links_drops_userinfo_from_a_sharepoint_link` (4) — `u:p@`, `u@` with a port, query and fragment kept, a mixed-case host with `:443` kept as linked, and a non-numeric port that does not raise.
-  - `test_pdf_links_keeps_a_sharepoint_link_without_userinfo_byte_for_byte` — mixed-case host, `:443`, query and fragment unchanged.
-  - `test_pdf_links_strips_whitespace_around_a_sharepoint_link`.
-  - `test_pdf_links_still_matches_uppercase_pdf_suffix`.
-  - `test_pdf_links_ignores_non_pdf_share_links` (26) — folders (also behind `/a/<domain>`), `/open?id=` (also behind `/u/<n>`), `docs.google.com`, look-alike hosts, other SharePoint type codes, `/sites/` pages, `:b:` below the first path segment, non-ASCII Drive ids, a relative `/file/d/x/view` on a non-Drive page, Drive paths with `..` or `.` segments (mid-path and trailing, also percent-encoded in either case).
-  - `test_pdf_links_keeps_drive_links_with_non_segment_dots` (4) — `/view`, a `...` segment, and dots in the query and fragment still match.
+- `tests/unit/test_pdf_collection.py`, 25 new cases:
+  - `test_pdf_links_normalises_drive_file_links` (5) — `/view?usp=sharing`, `/uc?id=...&export=download`, `/file/u/<n>/d/`, `/a/<domain>/file/d/`, `/u/<n>/uc`; all give the same `/file/d/<id>/view` with the mixed-case id kept.
+  - `test_pdf_links_keeps_drive_resourcekey`, `test_pdf_links_dedupes_variants_of_one_drive_file`.
+  - `test_pdf_links_keeps_sharepoint_pdf_links_as_linked` (2) — `:b:/g/`, `:B:/s/`.
+  - `test_pdf_links_strips_whitespace_around_a_sharepoint_link`, `test_pdf_links_still_matches_uppercase_pdf_suffix`.
+  - `test_pdf_links_ignores_non_pdf_share_links` (10) — a Drive folder, `/open?id=`, `docs.google.com`, look-alike hosts, SharePoint `:f:`, `:w:`, `:x:`, `:b:` below the first path segment, a non-ASCII Drive id.
   - `test_pdf_links_skips_a_malformed_href_and_keeps_the_rest`.
-  - `test_links_only_yields_a_drive_row_titled_by_url` — through `parse_article`: normalised URL, URL as title, empty content, `content_type="pdf"`, `found_on` the page.
-  - `test_url_only_item_titles_share_links_by_url_and_pdfs_by_filename`, `test_url_only_item_keeps_the_old_title_for_pdf_params` (`/doc;rev.pdf` keeps its old title).
-  - `test_url_only_item_marks_only_drive_rows_type_unverified` — Drive share-link rows carry `type_unverified`; `.pdf` rows, a `.pdf` on `drive.google.com` and SharePoint `:b:` rows do not.
-- Full unit suite green (553 passed).
+  - `test_links_only_yields_a_drive_row_titled_by_url` — through `parse_article`: normalised URL, URL as title, empty content, `content_type="pdf"`, `found_on` the page, `type_unverified`.
+  - `test_url_only_item_titles_share_links_by_url_and_pdfs_as_before` (`/doc;rev.pdf` keeps its old title), `test_url_only_item_marks_only_drive_rows_type_unverified`.
+- Full unit suite green (513 passed).

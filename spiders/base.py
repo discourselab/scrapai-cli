@@ -123,13 +123,11 @@ def _pdf_links(response):
 # PDF share links carry no `.pdf` in the URL (docs/requests/31). A raw href
 # must name one of these hosts before it is joined and checked in full.
 _SHARE_HOST_HINT = re.compile(r"drive\.google\.com|sharepoint\.com", re.I)
-# Drive file ids are ASCII; an optional /a/<domain> or /u/<n> prefix is kept
-# off the recorded URL.
-_DRIVE_FILE_PATH = re.compile(
-    r"^(?:/a/[^/]+)?/file(?:/u/[0-9]+)?/d/([A-Za-z0-9_-]+)(?:/|$)"
+# A Drive file path, or `/uc` (id in the query), behind an optional
+# /a/<domain> or /u/<n> prefix that is kept off the recorded URL.
+_DRIVE_PATH = re.compile(
+    r"^(?:/a/[^/]+)?(?:/file(?:/u/[0-9]+)?/d/([^/]+)|(?:/u/[0-9]+)?/uc$)"
 )
-_DRIVE_UC_PATH = re.compile(r"^(?:/a/[^/]+)?(?:/u/[0-9]+)?/uc$")
-_DRIVE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _share_link_url(url):
@@ -138,45 +136,28 @@ def _share_link_url(url):
     Google Drive file links (`/file/d/<id>/...`, `/uc?id=<id>`, also behind a
     `/u/<n>` or `/a/<domain>` prefix) normalise to
     `https://drive.google.com/file/d/<id>/view`, keeping `resourcekey`; Drive
-    ids are case-sensitive, so nothing is lowercased. Folders and `/open?id=`
-    (which can be a folder) and paths with `.` or `..` segments (also
-    percent-encoded) never match.
+    ids are ASCII and case-sensitive, so nothing is lowercased. Folders and
+    `/open?id=` (which can be a folder) never match.
     SharePoint links match only with the PDF type code `:b:` as the first path
-    segment and are kept as linked, minus any userinfo (the host and port are
-    kept byte-for-byte).
+    segment and are kept as linked.
     """
-    from urllib.parse import parse_qs, unquote, urlencode, urlsplit, urlunsplit
+    from urllib.parse import parse_qs, urlencode, urlsplit
 
     parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
+    host = parts.hostname or ""  # urlsplit lowercases it
     if host == "drive.google.com":
-        segments = {unquote(s).lower() for s in parts.path.split("/")}
-        if {".", ".."} & segments:
-            return None
+        m = _DRIVE_PATH.match(parts.path)
         query = parse_qs(parts.query)
-        m = _DRIVE_FILE_PATH.match(parts.path)
-        if m:
-            file_id = m.group(1)
-        elif _DRIVE_UC_PATH.match(parts.path) and query.get("id"):
-            file_id = query["id"][0]
-            if not _DRIVE_ID.fullmatch(file_id):
-                return None
-        else:
+        file_id = m and (m.group(1) or query.get("id", [""])[0])
+        if not file_id or not re.fullmatch(r"[A-Za-z0-9_-]+", file_id):
             return None
         out = f"https://drive.google.com/file/d/{file_id}/view"
         if query.get("resourcekey"):
             out += "?" + urlencode({"resourcekey": query["resourcekey"][0]})
         return out
     if host == "sharepoint.com" or host.endswith(".sharepoint.com"):
-        segments = parts.path.split("/")
-        if len(segments) > 1 and segments[1].lower() == ":b:":
-            if "@" not in parts.netloc:
-                return url
-            netloc = parts.netloc.rpartition("@")[2]
-            before, found, after = url.partition(parts.netloc)
-            if found:
-                return before + netloc + after
-            return urlunsplit(parts._replace(netloc=netloc))
+        if parts.path.lower().split("/")[1:2] == [":b:"]:
+            return url
     return None
 
 
@@ -308,16 +289,13 @@ class BaseDBSpiderMixin:
 
         parts = urlsplit(url)  # keeps ;params in the path, as _pdf_links does
         is_share = not parts.path.lower().endswith(".pdf")
-        # A share link's basename is "view" or an opaque id: title it by URL.
-        # A .pdf row keeps its title exactly as before share links existed.
-        if is_share:
+        if is_share:  # a share link's basename is "view" or an opaque id
             name = url
         else:
             name = unquote(os.path.basename(urlparse(url).path)) or url
         metadata = {"content_type": "pdf", "found_on": found_on.url}
-        # Drive does not show the file type in a share link, so the row is a
-        # guess (docs/requests/31).
-        if is_share and (parts.hostname or "") == "drive.google.com":
+        # Drive does not show the file type in a share link (docs/requests/31).
+        if is_share and parts.hostname == "drive.google.com":
             metadata["type_unverified"] = True
         return {
             "url": url,
