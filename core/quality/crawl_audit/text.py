@@ -49,9 +49,12 @@ _NOTES_INSTRUCTIONS = (
     "not in the note text. `note`/`note_long` are file-only — never "
     "rendered; only `flag` is. Keys starting with _ are ignored. Auto-created if missing; "
     "this `_instructions` line is refreshed automatically on each audit run, but your "
-    "entries are never touched. AI agents: you may SUGGEST entries (status + flag + "
-    "note) when reviewing the audit, but must get explicit user approval before writing "
-    "any — never auto-add them during bulk analysis. These are human review records."
+    "entries are never touched. AI agents: write an entry only when coverage, content "
+    "and scope (per the project's project.json) were all verified and the result is "
+    "plainly all good: no caveat, no open fix, no in-scope content missing. While a fix "
+    "or framework bug is open, write nothing yet; when the verdict is uncertain, suggest "
+    "the entry to the user instead. Check the flag against these rules before writing, "
+    "then re-run the audit and confirm the spider shows ✓ reviewed, not reviewed-stale."
 )
 _SKIP_INSTRUCTIONS = (
     "Spiders whose auto-discovered sitemap the audit must IGNORE — never probe it or "
@@ -62,9 +65,9 @@ _SKIP_INSTRUCTIONS = (
     "shown in the report (on the `ignored` row); `updated` is file-only. Keys starting "
     "with _ are ignored. Auto-created if missing; this `_instructions` line is refreshed "
     "automatically on each audit run, but your skip entries are never touched. AI agents: "
-    "you may SUGGEST a skip entry (reason + date) when reviewing the audit, but must get "
-    "explicit user approval before writing it — never auto-add during bulk analysis. "
-    "These are human review records."
+    "write a skip entry only when the review showed beyond doubt that this sitemap is the "
+    "wrong yardstick and coverage was verified another way; otherwise suggest it to the "
+    "user. The audit note then does not repeat the reason."
 )
 
 
