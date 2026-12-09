@@ -144,6 +144,78 @@ def test_pdf_links_dedupes_a_pdf_offered_as_both_anchor_and_option():
     assert _pdf_links(resp) == ["https://x.com/report.pdf"]
 
 
+def test_pdf_links_reads_dearflip_flipbook_source():
+    """A DearFlip flipbook names its PDF only in a JSON-escaped script."""
+    html = (
+        '<div class="_df_book df-lite" id="df_9459"></div>'
+        '<script data-cfasync="false">var option_df_9459 = {"outline":[],'
+        '"source":"https:\\/\\/example.org\\/uploads\\/2021\\/06\\/Ed.-3.pdf",'
+        '"wpOptions":"true"}; if(window.DFLIP) DFLIP.parseBooks();</script>'
+        '<div class="_df_book" id="df_7406"></div>'
+        "<script>var option_df_7406 = "
+        '{"source":"http:\\/\\/example.org\\/uploads'
+        '\\/Registro-\\u2013-Generaci\\u00f3n.pdf"};</script>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/r/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == [
+        "https://example.org/uploads/2021/06/Ed.-3.pdf",
+        "http://example.org/uploads/Registro-\u2013-Generaci\u00f3n.pdf",
+    ]
+
+
+def test_pdf_links_reads_dearflip_source_attribute():
+    html = '<div class="_df_button" source="/uploads/book.pdf">Open</div>'
+    resp = HtmlResponse(
+        url="https://example.org/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == ["https://example.org/uploads/book.pdf"]
+
+
+def test_pdf_links_ignores_pdf_strings_in_other_scripts():
+    """Only DearFlip `option_df_` scripts are read, never arbitrary JS."""
+    html = (
+        "<script>var cfg = "
+        '{"source":"https:\\/\\/example.org\\/a.pdf"};</script>'
+        '<script>var files = ["/b.pdf"];</script>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == []
+
+
+def test_pdf_links_reads_data_downloadurl_and_iframe_src():
+    """Download buttons with href="#" and embedded PDF viewers."""
+    html = (
+        '<a href="#" class="wpdm-download-link" '
+        'data-downloadurl="https://example.org/files/report.pdf">Download</a>'
+        '<iframe src="/uploads/annual.pdf" width="100%"></iframe>'
+        '<iframe src="https://www.example.org/embed/video"></iframe>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/p/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == [
+        "https://example.org/files/report.pdf",
+        "https://example.org/uploads/annual.pdf",
+    ]
+
+
+def test_pdf_links_dedupes_a_pdf_both_linked_and_in_a_flipbook():
+    html = (
+        '<a href="https://example.org/book.pdf">PDF</a>'
+        "<script>var option_df_1 = "
+        '{"source":"https:\\/\\/example.org\\/book.pdf"};'
+        "</script>"
+    )
+    resp = HtmlResponse(
+        url="https://example.org/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == ["https://example.org/book.pdf"]
+
+
 def test_pdf_links_empty_on_non_html_response():
     assert _pdf_links(Response(url="https://x.com/doc.pdf")) == []
 

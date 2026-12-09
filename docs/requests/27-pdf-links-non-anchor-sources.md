@@ -1,7 +1,9 @@
 # Change request: PDF harvest reads non-anchor URL sources
 
-- **Status:** IMPLEMENTED IN THIS INSTANCE (2026-09-28)
-- **File:** `spiders/base.py` — `_pdf_links()`, new `_PDF_URL_SOURCES`
+- **Status:** IMPLEMENTED IN THIS INSTANCE (2026-09-28; flipbook, download-button
+  and iframe sources added 2026-12-09)
+- **File:** `spiders/base.py` — `_pdf_links()`, new `_PDF_URL_SOURCES`,
+  `_dearflip_sources()`
 - **Type:** framework change (coverage bugfix)
 - **Requested by:** @MirjamOdile
 
@@ -35,6 +37,16 @@ invisible to the crawl — on the one affected site in a production batch, ~320
 report PDFs across ~200 distinct documents, none of them reachable any other
 way.
 
+The same gap shows up wherever a page names its PDF outside an anchor. Four
+sources are covered, each seen in a production batch:
+
+| Source | Markup | Evidence |
+|---|---|---|
+| `<option value>` | share/download modal above | one site, ~320 report PDFs only in dropdowns |
+| DearFlip flipbook | `<div class="_df_book">` + `var option_df_<id> = {"source":"https:\/\/…pdf"}` | one site, 24 flipbook pages (issues, reports, plans) with no PDF row |
+| `data-downloadurl` | WP Download Manager button, `href="#"` | one site, 27 of 30 report download pages with no PDF row |
+| `<iframe src>` | embedded PDF viewer | one site, posts whose only content is an embedded PDF |
+
 This is not a config-fixable gap. `_pdf_links()` is a module-level function
 taking only a response; it reads no setting, so no spider config can change
 where it looks. A `FIELDS` directive *can* capture the URLs into a schema
@@ -45,16 +57,27 @@ then never collected. Doing it at all also costs a project-schema field, since
 
 ## Change
 
-One selector constant, used by `_pdf_links()`:
+One selector constant, plus a reader for DearFlip's settings script, both used
+by `_pdf_links()`:
 
 ```python
-_PDF_URL_SOURCES = "a::attr(href), option::attr(value)"
+_PDF_URL_SOURCES = (
+    "a::attr(href), option::attr(value), iframe::attr(src),"
+    " [data-downloadurl]::attr(data-downloadurl),"
+    " [class*='_df_']::attr(source)"
+)
 ```
+
+`[class*='_df_']::attr(source)` is DearFlip's attribute form. Its script form is
+read by `_dearflip_sources()`: only `script::text` that contains `option_df_`,
+from which each `"source":"…"` literal is decoded with `json.loads` (the URLs are
+JSON-escaped, `\/` and `\uXXXX`). No other script is scanned for `.pdf`
+strings.
 
 Everything downstream is unchanged: the same `.pdf` suffix test, the same
 `response.urljoin()`, the same per-page `seen` dedupe, the same
-`_url_only_pdf_item()` row shape. A PDF offered as both an anchor and an option
-on one page yields one row.
+`_url_only_pdf_item()` row shape, the same non-HTML guard. A PDF offered both as
+an anchor and in another source on one page yields one row.
 
 ## Why this does not widen the net
 
@@ -81,6 +104,10 @@ Because fixtures skew toward home pages, where a download modal would not
 appear, this was also checked live against report pages at three large PDF
 publishers in the fleet: none carried a single `<option>` element.
 
+Every new source feeds the same test. An `iframe src` or `data-downloadurl`
+that does not end in `.pdf` (a video embed, a viewer wrapper, a download-manager
+handler) is ignored exactly as a non-PDF anchor is.
+
 ## Verification
 
 - `tests/unit/test_pdf_collection.py`
@@ -89,7 +116,17 @@ publishers in the fleet: none carried a single `<option>` element.
   - `test_pdf_links_ignores_ordinary_option_values` — language, year and sort
     dropdowns yield nothing.
   - `test_pdf_links_dedupes_a_pdf_offered_as_both_anchor_and_option` — one row.
-- Full unit suite green (473 passed).
+  - `test_pdf_links_reads_dearflip_flipbook_source` — escaped `https:` and
+    `http:` sources decoded, `\uXXXX` included.
+  - `test_pdf_links_reads_dearflip_source_attribute` — attribute form, relative
+    resolved.
+  - `test_pdf_links_ignores_pdf_strings_in_other_scripts` — no `option_df_`, no
+    harvest.
+  - `test_pdf_links_reads_data_downloadurl_and_iframe_src` — `.pdf` values
+    taken, a non-PDF iframe ignored.
+  - `test_pdf_links_dedupes_a_pdf_both_linked_and_in_a_flipbook` — one row.
+- Both saved flipbook pages from the affected site yield their flipbook PDF.
+- Full unit suite green (478 passed).
 - Live, end to end on the affected site, with **no PDF-specific spider config
   and the project's stock field schema** — so the harvest is the framework's
   alone:
@@ -130,3 +167,9 @@ The change covers the default `PDF_MODE=links_only` only. Under
 rules' `LinkExtractor`, which reads anchors (`a`/`area` `href`), so a PDF offered
 only as an `<option value>` is still not followed in extract mode. Left as a
 known limit rather than widening the rules' link extraction.
+
+Two of the new sources mostly carry URLs that do not end in `.pdf`: WP Download
+Manager's `…/download/<slug>/?wpdmdl=<id>` and the Google Docs viewer's
+`docs.google.com/viewer?url=<pdf>` wrapper. This request only adds the sources;
+recognising those URL shapes is request 31's job, so on this change alone only
+their direct `.pdf` values are harvested.
