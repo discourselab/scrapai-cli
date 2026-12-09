@@ -46,7 +46,7 @@ Nothing changes in the framework or the CLI. `/project-seed` and `/project-revie
 - DeltaFetch never stores a key for a link that redirects, so every top-up re-fetches links a site gives in their pre-redirect form. The skills count them in estimates; the fix is framework-side.
 - A partial reset reaches a listed page only through a page the top-up fetches again; the skill checks this before any key is removed and after the top-up. Tried once on a real spider: all 259 listed pages got new rows, PDF rows appeared on 180, nothing was lost (316 requests); its list, post-check and dedupe steps were tightened from that run.
 - PR 30 stops the browser service switching proxy by itself; until then `/project-seed` starts the service with `--proxy-type none`, and `review_inspect.py` guards against the same escalation independently.
-- Hybrid mode's HTTP leg goes through the residential proxy whatever `--proxy-type` says, so the skills use `browser_only` until that is fixed; `core/block_signals.py` treats Cloudflare's passive script on normal pages as a block, so `inspect` can choose the browser for sites that do not need it.
+- The skills put hybrid before `browser_only` and trust `inspect`'s block check only as a hint; both rely on PR 36 (hybrid's HTTP leg follows `--proxy-type`; Cloudflare's passive script is no longer a block).
 - `deltafetch_forget.py --apply` checks only pueue for a running crawl; a foreground test crawl opens the same store until PR 18 lands.
 - The crawl ignores a config's `PROXY_TYPE` (it always passes the CLI value), so a spider settled on a proxy is queued with `--proxy-type` on every run until the crawl reads it from the config.
 
