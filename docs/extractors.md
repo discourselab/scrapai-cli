@@ -204,7 +204,7 @@ Skips newspaper/trafilatura entirely. Every field comes from a deliberate select
   }
 }
 ```
-Newspaper runs first; any field with a directive overrides newspaper's value. `from: "<name>"` pulls from the extractor's auto-computed side fields (`markdown`, `top_image`, `images`, `videos`).
+Newspaper runs first; any field with a directive overrides newspaper's value, unless the directive finds nothing (null or an empty string), which keeps the existing value. `from: "<name>"` pulls from the extractor's auto-computed side fields (`markdown`, `top_image`, `images`, `videos`).
 
 ### Picking the mode
 

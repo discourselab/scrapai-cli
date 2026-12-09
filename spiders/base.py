@@ -347,6 +347,9 @@ class BaseDBSpiderMixin:
             item["spider_id"] = self.spider_config.id
             item["source"] = source_label
 
+            # Feed/listing values (iterate `listing_data`) beat the reader; a
+            # FIELDS selector value found on the page still wins below.
+            item.update(self._listing_values(response))
             self._apply_field_extract(item, response)
 
             # Yield item first, let Scrapy's CLOSESPIDER_ITEMCOUNT handle the limit
@@ -382,11 +385,25 @@ class BaseDBSpiderMixin:
             "source": source_label,
             "extracted_at": datetime.now(timezone.utc),
         }
+        item.update(self._listing_values(response))
         self._apply_field_extract(item, response)
         # Pure-CSS mode skips the generic extractor (where extruct runs), so
         # source date/author from structured metadata if selectors didn't.
         _apply_meta_fallback(item, response.text)
         return item
+
+    @staticmethod
+    def _listing_values(response):
+        """Non-empty `listing_data` an iterate callback passed in `meta`."""
+        try:
+            listing_data = response.meta.get("listing_data") or {}
+        except AttributeError:
+            return {}
+        return {
+            k: v
+            for k, v in listing_data.items()
+            if v is not None and not (isinstance(v, str) and not v.strip())
+        }
 
     def _resolve_field_extract_config(self):
         """Return the FIELDS dict (legacy FIELD_EXTRACT honored), translating
@@ -509,9 +526,11 @@ class BaseDBSpiderMixin:
                     logger.warning(f"FIELDS processor failed for '{field_name}': {e}")
 
             # The selector is primary; the reader is the backup. A selector that
-            # comes back null must NOT wipe what the reader already produced for a
-            # core field (a broken selector can never destroy content). Non-core
-            # fields have nothing to fall back to, so they stay null.
+            # comes back null or empty must NOT wipe what the reader (or a
+            # listing/feed value) already produced (a broken selector can never
+            # destroy content). Fields with nothing to fall back to stay null.
+            if isinstance(value, str) and not value.strip():
+                value = None
             if value is not None:
                 item[field_name] = value
             elif field_name not in self._CORE_SCHEMA_FIELDS:
