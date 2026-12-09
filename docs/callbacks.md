@@ -218,7 +218,7 @@ For sites where data spans two pages — e.g., a ranking table (listing) links t
 3. The `follow.url` selector extracts the link from the row
 4. A request is made to that URL with `callback: "parse_detail"`
 5. Extracted row fields are passed via Scrapy `meta` as `listing_data`
-6. `parse_detail` receives the response, merges `listing_data` into its item, then extracts its own fields
+6. `parse_detail` receives the response, merges `listing_data` into its item, then extracts its own fields. `parse_article` merges it too: a non-empty listing value beats the article reader, a `FIELDS` selector value found on the page beats both, and keys outside the project schema are dropped. This is how a feed's `pubDate` dates the pages it lists.
 
 The final item contains fields from **both** pages (listing + detail) at the top level.
 
