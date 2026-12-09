@@ -1,7 +1,7 @@
 # Change request: project skills that build and review a whole project
 
 - **Status:** IMPLEMENTED IN THIS INSTANCE (2026-12-09)
-- **Files:** `.claude/commands/` — new `project-new.md`, `project-seed.md`, `project-review.md`, `subset-portal.md`; `spider-review.md`, `spider-slow.md` reworked; `spider-align.md` removed. `.claude/tools/` — new `review_inspect.py`, `deltafetch_forget.py`. `.gitignore`
+- **Files:** `.claude/commands/` — new `project-new.md`, `project-seed.md`, `project-review.md`, `subset-portal.md`; `spider-review.md`, `spider-slow.md` reworked; `spider-align.md` removed. `.claude/tools/` — new `review_inspect.py`, `deltafetch_forget.py`, `drop_denied_rows.py`. `.gitignore`
 - **Type:** agent skills and helper scripts (no framework code)
 - **Requested by:** MirjamOdile
 - **Docs made wrong:** `CLAUDE.md` §6.9, `README.md` (quality paragraph), `docs/skills-overview.md`, `docs/quality.md`, `docs/projects.md`, `docs/requests/quality-tool.md`, corrected here.
@@ -27,6 +27,8 @@ PR 5 shipped three single-spider skills (`/spider-review`, `/spider-align`, `/sp
 - **`/spider-review` and `/spider-slow`** keep a manual mode: run alone, a person works through a hard spider with an agent and everything is proposed and waits. Called by the project skills, they follow those skills' rules. `/spider-align` is folded into `/spider-review`, which gains a transport step before its proxy ladder and the partial reset.
 - **`review_inspect.py`** makes one fetch in the spider's own transport and route: no escalation, no retry, browser fetches direct only, an unconfigured proxy refused rather than falling back to our IP, and a failed fetch exits non-zero with no file written.
 - **`deltafetch_forget.py`** removes listed pages from a spider's DeltaFetch store so a normal top-up re-fetches only them. The default is a dry run on a copy. `--apply` is run by a human only; it refuses while the spider's crawl is queued or running or pueue cannot be read, backs the store up, and restores it on any error or a wrong key count.
+- **`drop_denied_rows.py`** drops the crawled rows a spider's deny rules now exclude, so applying `project.json`'s exclusions needs no re-crawl. It matches the deny rules the way the framework does, drops a PDF row only when every page linking it is denied, refuses while the spider's crawl is queued or running, and moves the original crawl file aside after checking the row count.
+- **`/project-review`** treats the browser as the last resort (a browser spider is checked for a lighter route), and holds a spider for a framework bug only after an agent has tested the config routes, a sibling spider included where the fix would cost a sitemap spider its page rows.
 
 ## Behavior changes
 
@@ -49,12 +51,13 @@ Nothing changes in the framework or the CLI. `/project-seed` and `/project-revie
 
 ## Tracked docs this makes wrong
 
-`CLAUDE.md` §6.9 named `/spider-align`; it now names the project skills chain. `README.md`'s quality paragraph, `docs/skills-overview.md` (rewritten for the six skills and two tools), `docs/quality.md` (`/spider-repair` and `/spider-align` references and the workflow tree), `docs/requests/quality-tool.md` (what ships) and `docs/projects.md` (a project may list out-of-scope page types in `exclusions`) are corrected here.
+`CLAUDE.md` §6.9 named `/spider-align`; it now names the project skills chain. `README.md`'s quality paragraph, `docs/skills-overview.md` (rewritten for the six skills and three tools), `docs/quality.md` (`/spider-repair` and `/spider-align` references and the workflow tree), `docs/requests/quality-tool.md` (what ships) and `docs/projects.md` (a project may list out-of-scope page types in `exclusions`) are corrected here.
 
 ## Verification
 
 - `review_inspect.py`: `http`, `cffi` and `browser` fetched a test page direct; every refusal fired (no route named, browser with a proxy, unconfigured proxy, port override with a full proxy URL); an unreachable host exits 1 with no file written.
 - `deltafetch_forget.py`, on copies of real stores only: a dry run found all 350 crawled pages of one spider and flagged an invented URL; `--apply` removed exactly 3 keys (350 → 347) with a backup; it refused for a spider whose crawl was queued and when pueue could not be read; a forced error mid-apply restored the backup, and an unwritable store aborted with the backup path.
+- `drop_denied_rows.py`, on throwaway crawl files: a sitemap spider dropped its denied pages and a PDF linked only from them, and kept a PDF also linked from an allowed page; a rule-based spider kept a page another rule takes; `--apply` moved the original aside and the row count matched. Its refusal while a crawl is queued was not re-tested here.
 - `pueue kill` signals, on throwaway pueue tasks: plain kill gave no signal to the process (killed); `-s SIGINT` reached it; through a `subprocess.run` wrapper the child was killed right after the signal.
 - black and flake8 clean on `.claude/tools/`; `pytest tests/unit -q`: 654 passed, 1 skipped.
 
