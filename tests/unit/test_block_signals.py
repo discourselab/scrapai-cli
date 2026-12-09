@@ -7,6 +7,15 @@ from core.block_signals import is_blocked
 pytestmark = pytest.mark.unit
 
 GOOD = "<html><body>" + ("x" * 6000) + "</body></html>"
+# haphash proof-of-work wall (docs/requests/33), trimmed: served with HTTP 200.
+POW_WALL = (
+    '<!DOCTYPE html><meta name="viewport" content="width=device-width">'
+    "<title>Verifying connection</title>"
+    '<form method="post" target="post" action="/_challenge" name="challenge">'
+    '<input type="hidden" name="diff" value="4"></form>'
+    "<noscript>AI scrapers break the web, to use this page you'll need "
+    "JavaScript enabled.</noscript>"
+)
 
 
 class TestIsBlocked:
@@ -41,3 +50,10 @@ class TestIsBlocked:
 
     def test_none_status_empty_blocked(self):
         assert is_blocked(None, None) is True
+
+    def test_pow_wall_blocked(self):
+        assert is_blocked(200, POW_WALL) is True
+
+    def test_article_mentioning_phrase_not_blocked(self):
+        body = "<title>Network tips</title>" + "verifying connection " * 400
+        assert is_blocked(200, body) is False

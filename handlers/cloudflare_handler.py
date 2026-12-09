@@ -500,6 +500,9 @@ class CloudflareDownloadHandler:
             "access denied" in html_lower and "cloudflare" in html_lower,
             "error 1020" in html_lower,  # CF Access Denied
             "error 1015" in html_lower,  # CF Rate Limited
+            # haphash proof-of-work wall (docs/requests/33): HTTP 200,
+            # solved by JavaScript, so it was saved as article content.
+            "<title>verifying connection</title>" in html_lower,
             # Very short response (likely challenge page)
             (len(html) < 5000 and "cloudflare" in html_lower),
         ]
