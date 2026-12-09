@@ -254,7 +254,8 @@ def _cov_table(
     )
     tip_eligible = _tip(
         "How many pages this spider SHOULD have got — the URLs in its given sitemaps "
-        "that match its rules (what it was set to crawl, not the whole site), including any that were dead or blocked when crawled. This is "
+        "that match its rules (what it was set to crawl, not the whole site), "
+        "including any that were dead or blocked when crawled. This is "
         "the denominator for coverage."
     )
     tip_scraped = _tip(
