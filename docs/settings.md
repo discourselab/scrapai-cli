@@ -205,17 +205,19 @@ Clear cache and re-crawl:
 
 ## PDFs (`PDF_MODE`)
 
-Controls what happens when the crawl encounters a `.pdf` link. Default is `links_only`.
+Controls what happens when the crawl encounters a PDF link. Default is `links_only`.
 
 ```json
 { "PDF_MODE": "links_only" }
 ```
-`links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, empty content, `metadata_json.content_type = "pdf"`) without downloading the file.
+`links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, or the URL for a share link, empty content, `metadata_json.content_type = "pdf"`) without downloading the file.
 
 ```json
 { "PDF_MODE": "extract" }
 ```
 `extract` follows each `.pdf` link, downloads it, and extracts its text via `pypdfium2`. Born-digital PDFs only — there is no OCR, so a scanned/image-only PDF (no text layer) gracefully falls back to a URL-only item with empty content, as do unparseable bytes or a missing `pypdfium2`.
+
+In `links_only` mode, Google Drive file links and SharePoint PDF share links (`:b:`) are also recorded, though their URLs carry no `.pdf`. Drive links are normalised to `https://drive.google.com/file/d/<id>/view`. Drive does not show the file type in the link, so a Drive row may not be a PDF; this is an accepted trade-off. Drive rows carry `"type_unverified": true` in `metadata_json` so they can be filtered or checked later. `extract` mode neither follows nor records these links, so switching a spider to `extract` drops them.
 
 ## Infinite scroll
 

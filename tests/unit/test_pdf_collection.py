@@ -130,6 +130,215 @@ async def test_links_only_yields_url_only_items_for_pdf_links(monkeypatch):
     assert all(i["metadata_json"]["content_type"] == "pdf" for i in items)
 
 
+# --- share links: Google Drive files, SharePoint PDFs (docs/requests/31) -----
+
+
+def _links(hrefs, page="https://x.com/"):
+    html = "".join(f'<a href="{h}">l</a>' for h in hrefs)
+    resp = HtmlResponse(url=page, body=html.encode(), encoding="utf-8")
+    return _pdf_links(resp)
+
+
+_DRIVE = "https://drive.google.com/file/d/1AbC_d-EF9/view"
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://drive.google.com/file/d/1AbC_d-EF9/view",
+        "https://drive.google.com/file/d/1AbC_d-EF9/view?usp=sharing",
+        "https://drive.google.com/file/d/1AbC_d-EF9/view?usp=drive_link",
+        "https://drive.google.com/file/d/1AbC_d-EF9/preview",
+        "https://drive.google.com/file/d/1AbC_d-EF9/edit",
+        "https://drive.google.com/file/d/1AbC_d-EF9",
+        "https://drive.google.com/uc?id=1AbC_d-EF9&export=download",
+        "https://DRIVE.GOOGLE.COM/file/d/1AbC_d-EF9/view",
+        "http://drive.google.com/file/d/1AbC_d-EF9/view",
+        "https://drive.google.com:8080/file/d/1AbC_d-EF9/view",
+        "https://user@drive.google.com/file/d/1AbC_d-EF9/view",
+        "https://drive.google.com/file/u/0/d/1AbC_d-EF9/view?usp=sharing",
+        "https://drive.google.com/a/example.org/file/d/1AbC_d-EF9/view",
+        "https://drive.google.com/u/1/uc?id=1AbC_d-EF9&export=download",
+        "https://drive.google.com/a/example.org/uc?id=1AbC_d-EF9",
+    ],
+)
+def test_pdf_links_normalises_drive_file_links(href):
+    assert _links([href]) == [_DRIVE]  # mixed-case id preserved
+
+
+def test_pdf_links_keeps_drive_resourcekey():
+    view = "https://drive.google.com/file/d/1AbC/view"
+    rk = "resourcekey=0-Xy_z"
+    assert _links([f"{view}?usp=sharing&{rk}"]) == [f"{view}?{rk}"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://drive.google.com/file/u/0/d/1AbC/view?resourcekey=0-Xy_z",
+        "https://drive.google.com/a/x.org/file/d/1AbC/view?resourcekey=0-Xy_z",
+        "https://drive.google.com/u/0/uc?id=1AbC&resourcekey=0-Xy_z",
+    ],
+)
+def test_pdf_links_keeps_resourcekey_on_prefixed_drive_shapes(href):
+    assert _links([href]) == [
+        "https://drive.google.com/file/d/1AbC/view?resourcekey=0-Xy_z"
+    ]
+
+
+def test_pdf_links_dedupes_variants_of_one_drive_file():
+    hrefs = [
+        "https://drive.google.com/file/d/1AbC_d-EF9/view?usp=sharing",
+        "https://drive.google.com/uc?export=download&id=1AbC_d-EF9",
+    ]
+    assert _links(hrefs) == [_DRIVE]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://contoso-my.sharepoint.com/:b:/g/personal/a_b/EaBc?download=1",
+        "https://contoso-my.sharepoint.com/:b:/r/personal/a_b/Doc.aspx?id=1",
+        "https://contoso-my.sharepoint.com/:B:/s/team/EaBc?e=xY",
+    ],
+)
+def test_pdf_links_keeps_sharepoint_pdf_links_as_linked(href):
+    assert _links([href]) == [href]
+
+
+@pytest.mark.parametrize(
+    "href, expected",
+    [
+        (
+            "https://u:p@x.sharepoint.com/:b:/g/x",
+            "https://x.sharepoint.com/:b:/g/x",
+        ),
+        (
+            "https://u@x.sharepoint.com:8443/:b:/g/x?e=Ab#f",
+            "https://x.sharepoint.com:8443/:b:/g/x?e=Ab#f",
+        ),
+    ],
+)
+def test_pdf_links_drops_userinfo_from_a_sharepoint_link(href, expected):
+    assert _links([href]) == [expected]
+
+
+def test_pdf_links_keeps_a_sharepoint_link_without_userinfo_byte_for_byte():
+    href = "https://Contoso-My.SharePoint.com:443/:b:/g/x?e=Ab&download=1#Frag"
+    assert _links([href]) == [href]
+
+
+def test_pdf_links_strips_whitespace_around_a_sharepoint_link():
+    href = "https://contoso-my.sharepoint.com/:b:/g/personal/a_b/EaBc"
+    assert _links([f"  {href}  "]) == [href]
+
+
+def test_pdf_links_still_matches_uppercase_pdf_suffix():
+    assert _links(["/files/Report.PDF"]) == ["https://x.com/files/Report.PDF"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://drive.google.com/drive/folders/x",
+        "https://drive.google.com/drive/u/0/folders/x",
+        "https://drive.google.com/open?id=x",
+        "https://docs.google.com/document/d/x/edit",
+        "https://drive.google.com.evil.com/file/d/x/view",
+        "https://contoso.sharepoint.com/:f:/g/personal/a/x",
+        "https://contoso.sharepoint.com/:w:/g/personal/a/x",
+        "https://contoso.sharepoint.com/:x:/g/personal/a/x",
+        "https://contoso.sharepoint.com/:u:/g/personal/a/x",
+        "https://contoso.sharepoint.com/sites/x/SitePages/Home.aspx",
+        "https://notsharepoint.com/:b:/x",
+        "https://x.sharepoint.com/sites/a/:b:/g/x",
+        "https://drive.google.com/file/d/\u00c4bC/view",
+        "https://drive.google.com/uc?id=\u00c4bC",
+        "https://drive.google.com/a/example.org/drive/folders/x",
+        "https://drive.google.com/u/0/open?id=x",
+        "/file/d/x/view",
+        "https://drive.google.com/file/d/x/../../drive/folders/y",
+        "https://drive.google.com/file/u/0/d/x/../../folders",
+        "https://drive.google.com/file/d/x/./view",
+        "https://drive.google.com/file/d/x/..",
+        "https://drive.google.com/file/d/x/.",
+    ],
+)
+def test_pdf_links_ignores_non_pdf_share_links(href):
+    assert _links([href]) == []
+
+
+def test_pdf_links_skips_a_malformed_href_and_keeps_the_rest():
+    hrefs = [
+        "/a.pdf",
+        "http://[bad/x.pdf",
+        "http://[bad.sharepoint.com/:b:/x",
+        "https://drive.google.com/file/d/1AbC_d-EF9/view",
+    ]
+    assert _links(hrefs) == ["https://x.com/a.pdf", _DRIVE]
+
+
+async def test_links_only_yields_a_drive_row_titled_by_url(monkeypatch):
+    spider = _build([_rule(allow=[".*"], callback="parse_article")])  # default
+
+    async def _no_article(*a, **k):
+        for _ in []:
+            yield
+
+    monkeypatch.setattr(spider, "_extract_article", _no_article)
+    html = f'<a href="{_DRIVE}?usp=drive_link">'
+    resp = HtmlResponse(
+        url="https://x.com/article",
+        body=(html + "R</a>").encode(),
+        encoding="utf-8",
+    )
+    items = [i async for i in spider.parse_article(resp)]
+    assert len(items) == 1
+    assert items[0]["url"] == _DRIVE
+    assert items[0]["title"] == _DRIVE
+    assert items[0]["content"] == ""
+    assert items[0]["metadata_json"] == {
+        "content_type": "pdf",
+        "found_on": "https://x.com/article",
+        "type_unverified": True,
+    }
+
+
+def test_url_only_item_titles_share_links_by_url_and_pdfs_by_filename():
+    spider = _build([_rule(allow=[".*"], callback="parse_article")])
+    page = HtmlResponse(url="https://x.com/", body=b"", encoding="utf-8")
+    sp = "https://contoso-my.sharepoint.com/:b:/g/personal/a/EaBc?download=1"
+    pdf = "https://x.com/files/Annual%20Report.pdf"
+    assert spider._url_only_pdf_item(_DRIVE, page, "s")["title"] == _DRIVE
+    assert spider._url_only_pdf_item(sp, page, "s")["title"] == sp
+    pdf_item = spider._url_only_pdf_item(pdf, page, "s")
+    assert pdf_item["title"] == "Annual Report.pdf"
+
+
+def test_url_only_item_keeps_the_old_title_for_pdf_params():
+    spider = _build([_rule(allow=[".*"], callback="parse_article")])
+    page = HtmlResponse(url="https://x.com/", body=b"", encoding="utf-8")
+    [url] = _links(["/doc;rev.pdf"])
+    assert spider._url_only_pdf_item(url, page, "s")["title"] == "doc"
+
+
+def test_url_only_item_marks_only_drive_rows_type_unverified():
+    spider = _build([_rule(allow=[".*"], callback="parse_article")])
+    page = HtmlResponse(url="https://x.com/", body=b"", encoding="utf-8")
+    sp = "https://contoso-my.sharepoint.com/:b:/g/personal/a/EaBc?download=1"
+    pdf = "https://x.com/files/report.pdf"
+    drive_pdf = "https://drive.google.com/x.pdf"
+
+    def meta(u):
+        return spider._url_only_pdf_item(u, page, "s")["metadata_json"]
+
+    assert meta(_DRIVE)["type_unverified"] is True
+    assert "type_unverified" not in meta(sp)
+    assert "type_unverified" not in meta(pdf)
+    assert "type_unverified" not in meta(drive_pdf)
+    assert meta(_DRIVE)["content_type"] == "pdf"
+
+
 # --- PDF response detection (a followed/start-url PDF) -----------------------
 
 
