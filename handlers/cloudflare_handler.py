@@ -423,10 +423,7 @@ class CloudflareDownloadHandler:
                 "Cookie": cookie_str,
             }
 
-            # Proxy from the single source — prefer residential, else datacenter.
-            from core import proxy as proxy_cfg
-
-            proxy_url = proxy_cfg.residential_url() or proxy_cfg.datacenter_url()
+            proxy_url = self._http_proxy_url()
             proxies = {"https": proxy_url, "http": proxy_url} if proxy_url else None
 
             # Run curl_cffi in thread to avoid blocking the event loop
@@ -449,6 +446,20 @@ class CloudflareDownloadHandler:
         except Exception as e:
             logger.error(f"HTTP fetch failed for {url}: {e}")
             return None
+
+    def _http_proxy_url(self) -> Optional[str]:
+        """Proxy for the cookie-carrying HTTP leg: the crawl's own PROXY_TYPE,
+        as the proxy middleware reads it (docs/requests/36). "none" and "auto"
+        go direct (auto has no escalation here: a block reverifies in the
+        browser instead); "auto" with PROXY_FROM_START and a named proxy use
+        core.proxy.select()."""
+        from core import proxy as proxy_cfg
+
+        settings = self.settings or {}
+        mode = settings.get("PROXY_TYPE", "auto")
+        if mode == "auto" and not settings.get("PROXY_FROM_START"):
+            return None
+        return proxy_cfg.select(mode)[0]
 
     def _session_expired(self, html, spider) -> bool:
         """A SESSION crawl that gets its auth-wall page = the saved login died.

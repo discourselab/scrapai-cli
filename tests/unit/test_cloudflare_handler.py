@@ -491,3 +491,47 @@ class TestUnreachableServiceIsRetryable:
             await handler._reverify(
                 "retryable_key", "https://example.com/a", spider, None
             )
+
+
+class TestHybridHttpLegProxy:
+    """The cookie-carrying HTTP leg follows the crawl's PROXY_TYPE instead of
+    always taking residential (docs/requests/36)."""
+
+    DC = "http://dc.proxy.test:1"
+    RES = "http://res.proxy.test:2"
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "settings, expected",
+        [
+            ({"PROXY_TYPE": "none"}, None),
+            ({"PROXY_TYPE": "auto"}, None),
+            ({}, None),
+            ({"PROXY_TYPE": "auto", "PROXY_FROM_START": True}, DC),
+            ({"PROXY_TYPE": "datacenter"}, DC),
+            ({"PROXY_TYPE": "residential"}, RES),
+        ],
+        ids=["none", "auto", "unset", "start", "datacenter", "residential"],
+    )
+    async def test_http_leg_uses_crawl_proxy_choice(
+        self, monkeypatch, settings, expected
+    ):
+        import curl_cffi.requests as curl_requests
+
+        monkeypatch.setenv("DATACENTER_PROXY_URL", self.DC)
+        monkeypatch.setenv("RESIDENTIAL_PROXY_URL", self.RES)
+        seen = {}
+
+        def fake_get(url, **kwargs):
+            seen["proxies"] = kwargs.get("proxies")
+            return Mock(status_code=200, text="<html>ok</html>")
+
+        monkeypatch.setattr(curl_requests, "get", fake_get)
+        handler = CloudflareDownloadHandler(settings)
+        cached = {"cookies": {"cf_clearance": "t"}, "user_agent": "UA"}
+
+        html = await handler._fetch_with_http("https://example.com/a", cached)
+
+        assert html == "<html>ok</html>"
+        want = {"https": expected, "http": expected} if expected else None
+        assert seen["proxies"] == want
