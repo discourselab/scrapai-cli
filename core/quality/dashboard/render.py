@@ -3,7 +3,7 @@ and `write_dashboard()`, whose one side effect is `_audit/dashboard_<project>.ht
 
 import os
 
-from core.quality._env import DATA_DIR
+from core.quality._env import DATA_DIR, project_slug
 from core.quality.crawl_audit import LEGEND
 
 from .assets import CSS as _CSS, JS as _JS
@@ -161,7 +161,7 @@ def write_dashboard(project, audit_result):
 
     out_dir = os.path.join(DATA_DIR, project, "_audit")
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"dashboard_{project}.html")
+    path = os.path.join(out_dir, f"dashboard_{project_slug(project)}.html")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(
             render_dashboard(

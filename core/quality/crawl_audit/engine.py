@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager, nullcontext, redirect_stdout
 
-from core.quality._env import DATA_DIR
+from core.quality._env import DATA_DIR, project_slug
 from core.quality import (
     compliance_capture as cc,
 )  # reused for the inline compliance stage + summary
@@ -388,7 +388,7 @@ def run(project, opts):
     print(
         f"\nDone. {state['global']} inspect fetches"
         f" (+{state.get('index_budget', {}).get('global', 0)} for the sitemap listing). "
-        f"Wrote {out}/audit_{project}.md, {out}/crawl_audit.csv, {out}/coverage.csv"
+        f"Wrote {out}/audit_{project_slug(project)}.md, {out}/crawl_audit.csv, {out}/coverage.csv"
     )
     return {
         "rows": rows,

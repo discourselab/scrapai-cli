@@ -8,7 +8,7 @@ Every dynamic value is `html.escape`d. Self-contained: no server, no external as
 
 import os
 
-from core.quality._env import DATA_DIR
+from core.quality._env import DATA_DIR, project_slug
 from core.quality.dashboard.assets import CSS, JS
 from core.quality.dashboard.widgets import esc as _esc
 from core.quality.dashboard.widgets import flags_cell as _flags_cell
@@ -224,7 +224,7 @@ def write_overview_dashboard(project, overview_result):
     rows = (overview_result or {}).get("spiders", []) or []
     out_dir = os.path.join(DATA_DIR, project, "_audit")
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"overview_{project}.html")
+    path = os.path.join(out_dir, f"overview_{project_slug(project)}.html")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(render_overview(project, rows))
     return path
