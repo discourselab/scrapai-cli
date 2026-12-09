@@ -217,6 +217,14 @@ def test_pdf_links_keeps_sharepoint_pdf_links_as_linked(href):
             "https://u@x.sharepoint.com:8443/:b:/g/x?e=Ab#f",
             "https://x.sharepoint.com:8443/:b:/g/x?e=Ab#f",
         ),
+        (
+            "https://u@Contoso-My.SharePoint.com:443/:b:/g/x",
+            "https://Contoso-My.SharePoint.com:443/:b:/g/x",
+        ),
+        (
+            "https://u@x.sharepoint.com:abc/:b:/g/x",
+            "https://x.sharepoint.com:abc/:b:/g/x",
+        ),
     ],
 )
 def test_pdf_links_drops_userinfo_from_a_sharepoint_link(href, expected):
@@ -262,10 +270,27 @@ def test_pdf_links_still_matches_uppercase_pdf_suffix():
         "https://drive.google.com/file/d/x/./view",
         "https://drive.google.com/file/d/x/..",
         "https://drive.google.com/file/d/x/.",
+        "https://drive.google.com/file/d/x/%2e%2e/%2e%2e/drive/folders/y",
+        "https://drive.google.com/file/d/x/%2E%2E/%2E%2E/drive/folders/y",
+        "https://drive.google.com/file/d/x/%2e/view",
+        "https://drive.google.com/file/d/x/.%2E",
     ],
 )
 def test_pdf_links_ignores_non_pdf_share_links(href):
     assert _links([href]) == []
+
+
+@pytest.mark.parametrize(
+    "href, expected",
+    [
+        ("https://drive.google.com/file/d/1AbC_d-EF9/view", _DRIVE),
+        ("https://drive.google.com/file/d/1AbC_d-EF9/.../view", _DRIVE),
+        ("https://drive.google.com/file/d/1AbC_d-EF9/view?x=..#..", _DRIVE),
+        ("https://drive.google.com/uc?id=1AbC_d-EF9&x=%2e%2e", _DRIVE),
+    ],
+)
+def test_pdf_links_keeps_drive_links_with_non_segment_dots(href, expected):
+    assert _links([href]) == [expected]
 
 
 def test_pdf_links_skips_a_malformed_href_and_keeps_the_rest():

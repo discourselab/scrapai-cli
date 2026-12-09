@@ -139,16 +139,19 @@ def _share_link_url(url):
     `/u/<n>` or `/a/<domain>` prefix) normalise to
     `https://drive.google.com/file/d/<id>/view`, keeping `resourcekey`; Drive
     ids are case-sensitive, so nothing is lowercased. Folders and `/open?id=`
-    (which can be a folder) and paths with `.` or `..` segments never match.
+    (which can be a folder) and paths with `.` or `..` segments (also
+    percent-encoded) never match.
     SharePoint links match only with the PDF type code `:b:` as the first path
-    segment and are kept as linked, minus any userinfo.
+    segment and are kept as linked, minus any userinfo (the host and port are
+    kept byte-for-byte).
     """
-    from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+    from urllib.parse import parse_qs, unquote, urlencode, urlsplit, urlunsplit
 
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
     if host == "drive.google.com":
-        if {".", ".."} & set(parts.path.split("/")):
+        segments = {unquote(s).lower() for s in parts.path.split("/")}
+        if {".", ".."} & segments:
             return None
         query = parse_qs(parts.query)
         m = _DRIVE_FILE_PATH.match(parts.path)
@@ -169,7 +172,7 @@ def _share_link_url(url):
         if len(segments) > 1 and segments[1].lower() == ":b:":
             if "@" not in parts.netloc:
                 return url
-            netloc = host if parts.port is None else f"{host}:{parts.port}"
+            netloc = parts.netloc.rpartition("@")[2]
             before, found, after = url.partition(parts.netloc)
             if found:
                 return before + netloc + after
