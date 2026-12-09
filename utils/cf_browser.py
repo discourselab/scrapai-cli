@@ -227,6 +227,7 @@ class CloudflareBrowserClient:
                             "un moment",  # French
                             "einen moment",  # German
                             "un momento",  # Spanish/Italian
+                            "verifying connection",  # haphash (requests/33)
                         ]
                     )
                     # Also detect CF by checking for turnstile in page content
