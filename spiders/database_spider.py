@@ -279,9 +279,11 @@ class DatabaseSpider(BaseDBSpiderMixin, CrawlSpider):
         cls._apply_cf_to_crawler(spider, crawler)
         return spider
 
-    async def parse_article(self, response):
+    async def parse_article(self, response, date_bare_time_fallback=None):
         async for item in self._extract_article(
-            response, source_label="database_spider"
+            response,
+            source_label="database_spider",
+            date_bare_time_fallback=date_bare_time_fallback,
         ):
             yield item
         # links_only: record PDF links found on this page as URL-only items

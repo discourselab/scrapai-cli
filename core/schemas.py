@@ -117,6 +117,10 @@ class SectionSchema(BaseModel):
     restrict_xpaths: Optional[List[str]] = Field(default=None)
     restrict_css: Optional[List[str]] = Field(default=None)
     tags: Optional[List[str]] = Field(default=None)
+    date_bare_time_fallback: Optional[bool] = Field(
+        default=None,
+        description="Per-section DATE_BARE_TIME_FALLBACK (reader only)",
+    )
 
 
 class PaginatedListingSchema(BaseModel):
@@ -319,6 +323,13 @@ class SpiderSettingsSchema(BaseModel):
     DELTAFETCH_ENABLED: Optional[bool] = Field(default=None)
     PLAYWRIGHT_WAIT_SELECTOR: Optional[str] = Field(default=None)
     INFINITE_SCROLL: Optional[bool] = Field(default=None)
+    DATE_BARE_TIME_FALLBACK: Optional[bool] = Field(
+        default=None,
+        description=(
+            "false: no published_date from the first bare <time datetime> "
+            "when OG/JSON-LD/microdata/itemprop give none (default true)"
+        ),
+    )
     PAGINATED_LISTINGS: Optional[List[PaginatedListingSchema]] = Field(
         default=None,
         description="JS-paginated listings to enumerate via browser clicks at crawl start",
@@ -549,6 +560,14 @@ class IterateSchema(BaseModel):
     )
 
 
+class ArticleCallbackSchema(BaseModel):
+    """Options for an article-reader callback (a section using "auto")."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date_bare_time_fallback: Optional[bool] = Field(default=None)
+
+
 class CallbackSchema(BaseModel):
     """Schema for callback extraction configuration."""
 
@@ -560,15 +579,19 @@ class CallbackSchema(BaseModel):
     iterate: Optional[IterateSchema] = Field(
         default=None, description="Iterate over listing rows and follow detail pages"
     )
+    article: Optional[ArticleCallbackSchema] = Field(
+        default=None, description="Run the article reader with these options"
+    )
 
     @model_validator(mode="after")
     def validate_has_extract_or_iterate(self):
-        """Require at least one of extract or iterate."""
+        """Require at least one of extract, iterate or article."""
         has_extract = self.extract and len(self.extract) > 0
         has_iterate = self.iterate is not None
-        if not has_extract and not has_iterate:
+        if not has_extract and not has_iterate and self.article is None:
             raise ValueError(
-                "Callback must have at least one of 'extract' (non-empty) or 'iterate'"
+                "Callback must have at least one of 'extract' (non-empty), "
+                "'iterate' or 'article'"
             )
         return self
 
