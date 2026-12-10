@@ -327,6 +327,13 @@ class SpiderSettingsSchema(BaseModel):
         default=None,
         description="Generated start URLs from enumerable vars, expanded lazily at crawl start",
     )
+    SITEMAP_START_URL_PAGES: Optional[bool] = Field(
+        default=None,
+        description=(
+            "USE_SITEMAP only: save a non-sitemap start URL as a page via "
+            "the first matching rule (docs/requests/39)"
+        ),
+    )
     FIELDS: Optional[Dict[str, FieldExtractDirective]] = Field(
         default=None,
         description=(
