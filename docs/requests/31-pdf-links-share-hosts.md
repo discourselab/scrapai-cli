@@ -48,7 +48,7 @@ This is not config-fixable: `_pdf_links()` reads no setting, so no spider config
 - DeltaFetch skips pages that already produced items, so an existing spider only gains these rows after a `--reset-deltafetch` crawl.
 - The quality tool counts these rows as external PDFs, like any other `content_type="pdf"` row on another host.
 - Known limit: SharePoint links are recorded as linked, not normalised, so variants of one file (e.g. different `?e=` values) give separate rows.
-- Known limit, unchanged (backlog item 8): `_pdf_links()` scans the whole page, so a share link in a site-wide footer gives one row per crawled page, as a `.pdf` link there already does.
+- Known limit, unchanged: `_pdf_links()` scans the whole page, so a share link in a site-wide footer gives one row per crawled page, as a `.pdf` link there already does.
 
 ## Rejected alternative
 
