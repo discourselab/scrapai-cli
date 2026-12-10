@@ -1,4 +1,4 @@
-# 23 — Sitemap crawl-recorded denominator: unique pages only, media excluded
+# [RUNNER] 23 — Sitemap crawl-recorded denominator: unique pages only, media excluded
 
 **Requested by:** MirjamOdile (2026-07-16)
 **Type:** bug (measurement — audit coverage denominator)
