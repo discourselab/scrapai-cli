@@ -22,9 +22,10 @@ User-facing reference: [docs/quality.md](../quality.md); skills:
     loud `db_query`); every engine works from ANY cwd
 - `cli/audit.py`, `cli/dedupe.py`, `cli/overview.py` — thin click wrappers,
   registered in `cli/__init__.py`
-- **The `spider-*` skills are part of the product**: `.claude/commands/spider-{repair,
-  review,align,slow}.md` + `docs/skills-overview.md`. The audit report and dashboard
-  emit `/spider-repair` / `/spider-review` copy-paste commands, so the skills must
+- **The skills are part of the product**: `.claude/commands/` (`spider-review`,
+  `spider-slow`, and since the skills rework the `project-*` chain and `subset-portal`;
+  `spider-repair` and `spider-align` are retired) + `docs/skills-overview.md`. The audit report and dashboard
+  emit `/spider-review` copy-paste commands, so the skills must
   ship wherever the audit does.
 - Tests: `tests/unit/test_audit.py` (dashboard render + fixes),
   `test_quality_env.py`, `test_quality_corpus.py` (pinned fingerprint digests),
@@ -175,10 +176,11 @@ same-org vs external split, the `pdf-only` flag, and the PDF-provenance split ou
 ## Problem
 
 `.gitignore` excluded the whole `.claude/` directory. But the quality tool
-SHIPS three generic slash-command skills in `.claude/commands/` (`spider-review` —
-which absorbed the former `spider-repair` — `spider-align`, `spider-slow`; the
-team's project-scoped creation skills stay local via explicit ignore entries) — and the audit report + dashboard actively emit
-`/spider-repair <project> <spiders>` copy-paste commands, so the skills are
+SHIPS generic slash-command skills in `.claude/commands/` (`spider-review` —
+which absorbed the former `spider-repair` — and `spider-slow`, with `spider-align`
+later retired and the `project-*` chain added; the team's own project-creation
+skill stays local via an explicit ignore entry) — and the audit report + dashboard actively emit
+`/spider-review <project> <spiders>` copy-paste commands, so the skills are
 part of the product, not local state. With `.claude/` ignored they would
 silently vanish from any commit/PR: the dashboard would generate commands that
 run nothing for the next user.
