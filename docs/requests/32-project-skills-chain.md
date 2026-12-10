@@ -1,4 +1,4 @@
-# Change request: project skills that build and review a whole project
+# [RUNNER] Change request: project skills that build and review a whole project
 
 - **Status:** IMPLEMENTED IN THIS INSTANCE (2026-12-09)
 - **Files:** `.claude/commands/` — new `project-new.md`, `project-seed.md`, `project-review.md`, `subset-portal.md`; `spider-review.md`, `spider-slow.md` reworked; `spider-align.md` removed. `.claude/tools/` — new `review_inspect.py`, `deltafetch_forget.py`, `drop_denied_rows.py`. `.gitignore`
