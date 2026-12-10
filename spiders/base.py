@@ -102,12 +102,186 @@ def _pdf_links(response):
         return []  # non-HTML response (a PDF, etc.) has no .css
     out, seen = [], set()
     for h in hrefs:
-        if h and h.lower().split("?")[0].split("#")[0].endswith(".pdf"):
-            u = response.urljoin(h)
-            if u not in seen:
-                seen.add(u)
-                out.append(u)
+        if not h:
+            continue
+        is_pdf = h.lower().split("?")[0].split("#")[0].endswith(".pdf")
+        if not is_pdf and not _PDF_LINK_HINT.search(h):
+            continue
+        try:
+            if is_pdf:
+                u = response.urljoin(h)
+            else:  # urljoin strips only leading whitespace
+                u = _pdf_link_url(response.urljoin(h.strip()))
+        except ValueError:
+            continue  # a malformed href (e.g. a broken IPv6 host)
+        if u and u not in seen:
+            seen.add(u)
+            out.append(u)
     return out
+
+
+# PDF links without `.pdf` at the end of the path (docs/requests/31). A raw
+# href must carry one of these hints before it is joined and checked in full.
+_PDF_LINK_HINT = re.compile(
+    r"drive\.google\.com|sharepoint\.com|mega(?:\.co)?\.nz|4shared\.com"
+    r"|wpdmdl=|/download/[0-9]|@@download/file|\.pdf",
+    re.I,
+)
+# A Drive file path, or `/uc` (id in the query), behind an optional
+# /a/<domain> or /u/<n> prefix that is kept off the recorded URL.
+_DRIVE_PATH = re.compile(
+    r"^(?:/a/[^/]+)?(?:/file(?:/u/[0-9]+)?/d/([^/]+)|(?:/u/[0-9]+)?/uc$)"
+)
+
+
+def _share_link_url(url):
+    """The URL to record for a PDF share link, or None.
+
+    Google Drive file links (`/file/d/<id>/...`, `/uc?id=<id>`, also behind a
+    `/u/<n>` or `/a/<domain>` prefix) normalise to
+    `https://drive.google.com/file/d/<id>/view`, keeping `resourcekey`; Drive
+    ids are ASCII and case-sensitive, so nothing is lowercased. Folders and
+    `/open?id=` (which can be a folder) never match.
+    SharePoint links match only with the PDF type code `:b:` as the first path
+    segment and are kept as linked.
+    mega.nz files (`/file/<id>#<key>`; the key is needed to open the file)
+    normalise to `https://mega.nz/file/<id>#<key>`; folders and key-less links
+    never match. 4shared PDF previews (`/web/preview/pdf/<id>`) normalise to
+    `https://www.4shared.com/web/preview/pdf/<id>`.
+    """
+    from urllib.parse import parse_qs, urlencode, urlsplit
+
+    parts = urlsplit(url)
+    host = parts.hostname or ""  # urlsplit lowercases it
+    if host == "drive.google.com":
+        m = _DRIVE_PATH.match(parts.path)
+        query = parse_qs(parts.query)
+        file_id = m and (m.group(1) or query.get("id", [""])[0])
+        if not file_id or not re.fullmatch(r"[A-Za-z0-9_-]+", file_id):
+            return None
+        out = f"https://drive.google.com/file/d/{file_id}/view"
+        if query.get("resourcekey"):
+            out += "?" + urlencode({"resourcekey": query["resourcekey"][0]})
+        return out
+    if host == "sharepoint.com" or host.endswith(".sharepoint.com"):
+        if parts.path.lower().split("/")[1:2] == [":b:"]:
+            return url
+    if host in ("mega.nz", "mega.co.nz"):
+        m = re.fullmatch(r"/file/([A-Za-z0-9_-]+)", parts.path)
+        if m and re.fullmatch(r"[A-Za-z0-9_-]+", parts.fragment):
+            return f"https://mega.nz/file/{m.group(1)}#{parts.fragment}"
+    if host in ("4shared.com", "www.4shared.com"):
+        m = re.match(r"/web/preview/pdf/([A-Za-z0-9_-]+)", parts.path)
+        if m:
+            return f"https://www.4shared.com/web/preview/pdf/{m.group(1)}"
+    return None
+
+
+# A Plone file download, `<object id>/@@download/file`.
+_PLONE_DOWNLOAD = re.compile(r"/([^/]*)/@@download/file/?$")
+# A WordPress Download Monitor link, `/download/<id>/`.
+_DLM_DOWNLOAD = re.compile(r"/download/([0-9]+)/?$")
+# Wrappers whose `url` (or google.com/url's `q`) parameter is the real link.
+_URL_WRAPPERS = {
+    ("google.com", "/url"): ("url", "q"),
+    ("www.google.com", "/url"): ("url", "q"),
+    ("docs.google.com", "/viewer"): ("url",),
+    ("docs.google.com", "/gview"): ("url",),
+}
+# Same-site links whose download must not also be fetched as a page in
+# links_only mode (a WP Download Manager or Download Monitor fetch counts as
+# a download).
+_LINKS_ONLY_DENY = [r"[?&]wpdmdl=[0-9]", r"/download/[0-9]+/?(?:[?#]|$)"]
+
+
+def _has_non_pdf_extension(segment):
+    """True if a path segment ends in a non-PDF file extension: one in Scrapy's
+    binary list (`.zip`, `.docx`, ...) or `.htm(l)` (a viewer page)."""
+    from scrapy.linkextractors import IGNORED_EXTENSIONS
+
+    ext = segment.rsplit(".", 1)[1].lower() if "." in segment else ""
+    if ext in ("htm", "html"):
+        return True
+    return ext != "pdf" and ext in IGNORED_EXTENSIONS
+
+
+def _pdf_link_url(url):
+    """The URL to record for a PDF link whose path does not end in `.pdf`.
+
+    None unless the link is one of: a share link (`_share_link_url`); a WP
+    Download Manager link (`?wpdmdl=<id>`), recorded as
+    `<scheme>://<host><path>?wpdmdl=<id>` with every other parameter dropped;
+    a WordPress Download Monitor link (`.../download/<id>/`), recorded as
+    `<scheme>://<host>.../download/<id>/` without query or fragment;
+    a Plone `<object id>/@@download/file` link, recorded without query or
+    fragment; a google.com/url or docs.google.com viewer wrapper around an
+    absolute `.pdf` URL, recorded as that inner URL; or a file handler whose
+    query carries a relative path ending in `.pdf` (`/File/?path=a/b.pdf`),
+    recorded as linked. A path whose last segment has a non-PDF file
+    extension (`.zip`, `.docx`, `.html`, ...) never matches.
+    """
+    from urllib.parse import parse_qs, urlsplit, urlunsplit
+
+    shared = _share_link_url(url)
+    if shared:
+        return shared
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    query = parse_qs(parts.query)
+    wrapped = _URL_WRAPPERS.get((host, parts.path))
+    if wrapped:
+        for key in wrapped:
+            inner = (query.get(key) or [""])[0].strip()
+            inner_parts = urlsplit(inner)
+            if (
+                inner_parts.scheme in ("http", "https")
+                and inner_parts.hostname
+                and inner_parts.path.lower().endswith(".pdf")
+            ):
+                return inner
+        return None
+    if _has_non_pdf_extension(parts.path.rsplit("/", 1)[-1]):
+        return None
+    netloc = host + (f":{parts.port}" if parts.port else "")
+    wpdm_id = (query.get("wpdmdl") or [""])[0]
+    if re.fullmatch(r"[0-9]+", wpdm_id):
+        query = f"wpdmdl={wpdm_id}"
+        return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    dlm = _DLM_DOWNLOAD.search(parts.path)
+    if dlm:
+        path = parts.path[: dlm.start()] + f"/download/{dlm.group(1)}/"
+        return urlunsplit((parts.scheme, netloc, path, "", ""))
+    plone = _PLONE_DOWNLOAD.search(parts.path)
+    if plone:
+        if _has_non_pdf_extension(plone.group(1)):
+            return None
+        return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    for values in query.values():
+        for v in values:
+            v = v.strip()
+            if v.lower().endswith(".pdf") and not urlsplit(v).scheme:
+                if not v.startswith("//"):
+                    return url
+    return None
+
+
+def _pdf_type_unverified(url):
+    """True for a recorded link that does not show the file type."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.path.lower().endswith(".pdf"):
+        return False
+    if parts.hostname in ("drive.google.com", "mega.nz"):
+        return True
+    if re.search(r"(?:^|&)wpdmdl=[0-9]", parts.query):
+        return True
+    if _DLM_DOWNLOAD.search(parts.path):
+        return True
+    plone = _PLONE_DOWNLOAD.search(parts.path)
+    return bool(plone) and not plone.group(1).lower().endswith(".pdf")
 
 
 class BaseDBSpiderMixin:
@@ -234,9 +408,19 @@ class BaseDBSpiderMixin:
         """Lightweight item recording a discovered PDF link (links_only mode)."""
         import os
         from datetime import datetime, timezone
-        from urllib.parse import urlparse, unquote
+        from urllib.parse import urlparse, urlsplit, unquote
 
-        name = unquote(os.path.basename(urlparse(url).path)) or url
+        parts = urlsplit(url)  # keeps ;params in the path, as _pdf_links does
+        is_share = not parts.path.lower().endswith(".pdf")
+        if is_share:  # a share link's basename is "view" or an opaque id
+            name = url
+        else:
+            name = unquote(os.path.basename(urlparse(url).path)) or url
+        metadata = {"content_type": "pdf", "found_on": found_on.url}
+        # Drive, mega, WPDM, Download Monitor and Plone links do not show
+        # the file type (docs/requests/31).
+        if _pdf_type_unverified(url):
+            metadata["type_unverified"] = True
         return {
             "url": url,
             "title": name,
@@ -245,7 +429,7 @@ class BaseDBSpiderMixin:
             "spider_id": self.spider_config.id,
             "source": source_label,
             "extracted_at": datetime.now(timezone.utc),
-            "metadata_json": {"content_type": "pdf", "found_on": found_on.url},
+            "metadata_json": metadata,
         }
 
     async def _extract_article(self, response, source_label="database_spider"):
