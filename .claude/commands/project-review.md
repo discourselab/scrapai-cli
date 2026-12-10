@@ -19,10 +19,10 @@ The first token is the project (for example `news`). It must exactly match a pro
 
 The person running this may not know what it does on its own. Before the first review, tell them in plain words, with this run's numbers (spiders to review, crawls likely to be re-run), and wait for an explicit yes. Without it, run nothing but read-only work. Skip this only when `/project-seed` started the review after a go that covered it.
 
-- **What runs without asking:** reviewing every spider once (live fetches within the politeness budget: 10 pages per spider); clear fixes to spider configs, tested and re-crawled under the cost rule below, up to 48 hours each; dropping crawled rows that `project.json`'s exclusions deny (the original file kept aside); writing `audit_notes.json` / `audit_sitemap_skip.json` entries where the evidence is clear, and closing spiders in `review_log.md`; stopping a crawl that is refused, stalled or trapped (`pueue kill`, which kills it at once; its checkpoint is kept).
+- **What runs without asking:** reviewing every spider once (live fetches within the politeness budget: 10 pages per spider); clear fixes to spider configs, tested and re-crawled under the cost rule below, up to 48 hours each; dropping crawled rows that `project.json`'s exclusions deny (the original file kept aside); writing `audit_notes.json` / `audit_sitemap_skip.json` entries where the evidence is clear, and closing spiders in `review_log.md`; stopping a crawl that is refused, stalled or trapped (`pueue kill`, which kills it at once; its checkpoint is kept); the DeltaFetch key removal of a partial reset (`deltafetch_forget.py`: dry run first, then `--apply`; the tool backs up the store).
 - **What it costs:** requests to every site, re-crawl time on this machine, and the datacenter proxy where a site refuses our own IP. Agents run on `sonnet` and `opus`.
 - **What still comes to them:** the list under "Comes to the user" below.
-- **What never happens:** edits to `.env` or framework code; deleted files, except the DeltaFetch store and checkpoint that `--reset-deltafetch` clears; `deltafetch_forget.py --apply`.
+- **What never happens:** edits to `.env` or framework code; deleted files, except the DeltaFetch store and checkpoint that `--reset-deltafetch` clears and the keys `deltafetch_forget.py --apply` removes.
 - **How it reports:** only when you ask; hard cases wait as open lines in `review_log.md`. To stop it, tell the agent; running crawls are listed by `pueue status`.
 
 Ask: "Go ahead on these terms?"
@@ -81,7 +81,6 @@ Before writing, check each flag against these rules; rewrite it if it fails any.
 - Expensive work: any crawl estimated over 48 hours, a long crawl for a small gap (see the cost rule), or anything that needs the residential proxy in production.
 - Verdicts that are not certain, fixes with more than one reasonable option, and removing a spider.
 - A route that needs a new named proxy port in `.env` (only the user edits `.env`).
-- The DeltaFetch key removal of a partial reset (`deltafetch_forget.py --apply`): the user runs it, after seeing the dry-run numbers.
 - The fix and its `--limit 5` test may still go ahead; only the crawl, or the record, waits.
 
 **How it reaches the user:** while the user is away, no interim messages. Hard cases are the open lines of `review_log.md`, each saying what it waits for. When the user asks, give counts by state first, then the decisions one at a time, each self-contained (facts with numbers, a link to the site, the options and what each costs, a recommendation).

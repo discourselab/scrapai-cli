@@ -12,7 +12,8 @@ usage: .venv/bin/python .claude/tools/deltafetch_forget.py \\
   Without --apply (the default): a dry run on a COPY of the store. Prints how
   many listed URLs it holds, which it does not, and the key count before and
   after. Nothing is changed.
-  With --apply (the owner runs this, never an agent): refuses unless pueue
+  With --apply (the owner runs this, or /project-review after a clean dry
+  run; no other agent): refuses unless pueue
   confirms no crawl of this spider is queued or running, copies the store to
   <store>.bak-<UTC time>, removes only the listed keys, and checks that the
   new count is the old count minus the keys removed (else restores the
