@@ -13,6 +13,13 @@ does: Python `re.search` on the absolute URL.
   - Rule-based spider: a URL is denied only when no section/rule would take it
     (a rule takes it when one of its match/allow patterns matches, or it has
     none, and none of its own deny patterns matches).
+Some routes fetch pages outside the rules, so a deny does not stop them: start
+URLs, GENERATED_URLS, PAGINATED_LISTINGS (paginator links go straight to
+parse_article) and custom callbacks whose `iterate.follow` yields requests (an
+RSS feed callback, for example). Which URLs those routes yield is not known
+offline. So a start URL is never dropped, and on a rule-based spider that has
+any of the other routes no denied row is dropped: such rows are listed as
+"kept" with the route named, and need a reset crawl or a forget plus top-up.
 Page rows are judged by `url`. A PDF row (metadata_json.content_type == "pdf")
 is dropped only when every page that links that PDF (its `found_on`, across all
 rows of that PDF URL in the crawl files) is denied. Other rows are kept as is.
@@ -97,6 +104,25 @@ def make_matcher(cfg):
     return denied_by, sitemap, len(all_deny)
 
 
+def bypass_routes(cfg, sitemap):
+    """Routes that fetch pages without the rules' deny check (rule-based only)."""
+    if sitemap:
+        return []
+    st = cfg.get("settings") or {}
+    routes = []
+    if st.get("PAGINATED_LISTINGS"):
+        routes.append("PAGINATED_LISTINGS")
+    if st.get("GENERATED_URLS"):
+        routes.append("GENERATED_URLS")
+    cbs = cfg.get("callbacks") or {}
+    if isinstance(cbs, dict):
+        for name, cb in cbs.items():
+            it = (cb or {}).get("iterate") if isinstance(cb, dict) else None
+            if isinstance(it, dict) and it.get("follow"):
+                routes.append(f"callback {name} (iterate.follow)")
+    return routes
+
+
 def meta(row):
     m = row.get("metadata_json") or {}
     if isinstance(m, str):
@@ -153,12 +179,20 @@ def main():
         sys.exit(f"no {cfg_path}")
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     denied_by, sitemap, ndeny = make_matcher(cfg)
+    starts = {u.strip() for u in (cfg.get("start_urls") or []) if isinstance(u, str)}
+    routes = bypass_routes(cfg, sitemap)
     files = sorted(glob.glob(os.path.join(base, "crawls", "crawl_*.jsonl")))
     if not files:
         sys.exit(f"no crawl_*.jsonl in {base}/crawls")
     print(
         f"config: {cfg_path} ({'sitemap' if sitemap else 'rule-based'} spider, {ndeny} deny patterns)"
     )
+    if routes:
+        print(
+            "routes outside the rules: "
+            + ", ".join(routes)
+            + " -> denied rows are kept and listed, not dropped"
+        )
 
     # Pass 1: parse every file; collect, per PDF URL, the pages that link it.
     parsed = {}
@@ -176,12 +210,20 @@ def main():
                 pdf_pages[r.get("url")].add(found_on(r))
         parsed[f] = (lines, rows)
 
+    def page_denied(url):
+        if url.strip() in starts:
+            return None
+        return denied_by(url)
+
     def pdf_drop(url):
         pages = pdf_pages.get(url)
         if not pages:
             return None
-        hits = [denied_by(p) for p in pages]
+        hits = [page_denied(p) for p in pages]
         return hits[0] if all(hits) else None
+
+    kept_by_route = Counter()
+    kept_samples = defaultdict(list)
 
     by_pat = Counter()
     samples = defaultdict(list)
@@ -195,8 +237,13 @@ def main():
                     pat = pdf_drop(r["url"])
                     kind = "pdf"
                 else:
-                    pat = denied_by(r["url"])
+                    pat = page_denied(r["url"])
                     kind = "page"
+            if pat and routes:
+                kept_by_route[(kind, pat)] += 1
+                if len(kept_samples[(kind, pat)]) < 3:
+                    kept_samples[(kind, pat)].append(r["url"])
+                pat = None
             if pat:
                 removed += 1
                 by_pat[(kind, pat)] += 1
@@ -218,8 +265,12 @@ def main():
         print(f"  {n:5d} {kind} rows  {pat}")
         for s in samples[(kind, pat)]:
             print(f"          {s}")
+    for (kind, pat), n in kept_by_route.most_common():
+        print(f"  kept {n:5d} {kind} rows  {pat}  (may come through a route outside the rules)")
+        for s_ in kept_samples[(kind, pat)]:
+            print(f"          {s_}")
     if not by_pat:
-        print("nothing matches the deny rules; no change")
+        print("nothing to drop; no change")
         return
 
     if not a.apply:
