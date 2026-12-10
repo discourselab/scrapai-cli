@@ -40,12 +40,14 @@ def _og_property(og_items, name):
     return None
 
 
-def extract_meta_date(html):
+def extract_meta_date(html, bare_time=True):
     """Publish datetime from a page's STRUCTURED metadata (OG / JSON-LD /
     microdata) via extruct, or None. Never the prose extractor's guess: it misses
     dates and can return a wrong one (a comment/related timestamp) — a null is
     refillable, a wrong date silently rots the corpus. It's ISO 8601, so dateutil
-    parses it (no dateparser needed)."""
+    parses it (no dateparser needed). `bare_time=False` (the
+    DATE_BARE_TIME_FALLBACK setting) skips the first-bare-<time> fallback,
+    which on pages with no publication date picks up an unrelated date."""
     if not html:
         return None
     try:
@@ -66,7 +68,7 @@ def extract_meta_date(html):
         m = soup.find("meta", attrs={"itemprop": "datePublished"})
         if m and m.get("content"):
             raw = m["content"]
-        else:
+        elif bare_time:
             t = soup.find("time", attrs={"datetime": True})
             raw = t.get("datetime") if t else None
     if not raw or not str(raw).strip():
@@ -230,6 +232,10 @@ def fusion_body_text(data):
 class BaseExtractor(ABC):
     """Abstract base class for content extractors"""
 
+    def __init__(self, bare_time_date: bool = True):
+        # Passed to extract_meta_date (DATE_BARE_TIME_FALLBACK).
+        self.bare_time_date = bare_time_date
+
     @abstractmethod
     def extract(
         self, url: str, html: str, title_hint: str = None, include_html: bool = False
@@ -295,7 +301,7 @@ class NewspaperExtractor(BaseExtractor):
                 # the agent) supplies them; otherwise null (a null is refillable,
                 # a wrong value silently rots the corpus).
                 author=extract_meta_author(html),
-                published_date=extract_meta_date(html),
+                published_date=extract_meta_date(html, self.bare_time_date),
                 source="newspaper4k",
                 metadata={
                     "keywords": article.keywords,
@@ -367,7 +373,7 @@ class TrafilaturaExtractor(BaseExtractor):
                 # author + date from structured metadata (extruct), never
                 # trafilatura's guess — same reasoning as NewspaperExtractor.
                 author=extract_meta_author(html),
-                published_date=extract_meta_date(html),
+                published_date=extract_meta_date(html, self.bare_time_date),
                 source="trafilatura",
                 metadata={
                     "description": data.get("description"),
@@ -428,7 +434,7 @@ class FusionExtractor(BaseExtractor):
                 title=title,
                 content=content,
                 author=extract_meta_author(html),
-                published_date=extract_meta_date(html),
+                published_date=extract_meta_date(html, self.bare_time_date),
                 source="fusion",
                 metadata={"description": (data.get("description") or {}).get("basic")},
                 html=html if include_html else None,
@@ -441,7 +447,7 @@ class FusionExtractor(BaseExtractor):
 class CustomExtractor(BaseExtractor):
     """Extractor using custom CSS selectors"""
 
-    def __init__(self, selectors: Dict[str, str]):
+    def __init__(self, selectors: Dict[str, str], bare_time_date: bool = True):
         """
         Initialize with custom selectors.
 
@@ -449,6 +455,7 @@ class CustomExtractor(BaseExtractor):
             selectors: Dict mapping field names to CSS selectors
                       e.g., {"title": "h1.title", "content": "div.article"}
         """
+        super().__init__(bare_time_date)
         self.selectors = selectors
 
     def extract(
@@ -515,7 +522,7 @@ class CustomExtractor(BaseExtractor):
                     except Exception as e:
                         logger.debug(f"Failed to parse date '{date_str}': {e}")
             if published_date is None:
-                published_date = extract_meta_date(html)
+                published_date = extract_meta_date(html, self.bare_time_date)
 
             # Extract custom fields into metadata
             metadata = {}
@@ -587,10 +594,14 @@ class SmartExtractor:
     """
 
     def __init__(
-        self, strategies: List[str] = None, custom_selectors: Dict[str, str] = None
+        self,
+        strategies: List[str] = None,
+        custom_selectors: Dict[str, str] = None,
+        bare_time_date: bool = True,
     ):
         self.strategies = strategies or ["trafilatura", "newspaper"]
         self.custom_selectors = custom_selectors
+        self.bare_time_date = bare_time_date
 
     async def extract(
         self,
@@ -628,7 +639,9 @@ class SmartExtractor:
                     logger.info(f"Trying custom extractor for {url}")
                     try:
                         result = await asyncio.to_thread(
-                            CustomExtractor(self.custom_selectors).extract,
+                            CustomExtractor(
+                                self.custom_selectors, self.bare_time_date
+                            ).extract,
                             url,
                             html,
                             title_hint,
@@ -652,7 +665,7 @@ class SmartExtractor:
                 logger.info(f"Trying newspaper extractor for {url}")
                 try:
                     result = await asyncio.to_thread(
-                        NewspaperExtractor().extract,
+                        NewspaperExtractor(self.bare_time_date).extract,
                         url,
                         html,
                         title_hint,
@@ -672,7 +685,7 @@ class SmartExtractor:
                 logger.info(f"Trying fusion extractor for {url}")
                 try:
                     result = await asyncio.to_thread(
-                        FusionExtractor().extract,
+                        FusionExtractor(self.bare_time_date).extract,
                         url,
                         html,
                         title_hint,
@@ -690,7 +703,7 @@ class SmartExtractor:
                 logger.info(f"Trying trafilatura extractor for {url}")
                 try:
                     result = await asyncio.to_thread(
-                        TrafilaturaExtractor().extract,
+                        TrafilaturaExtractor(self.bare_time_date).extract,
                         url,
                         html,
                         title_hint,
@@ -803,7 +816,7 @@ class SmartExtractor:
                 if html:
                     # Try Trafilatura on rendered HTML
                     return await asyncio.to_thread(
-                        TrafilaturaExtractor().extract,
+                        TrafilaturaExtractor(self.bare_time_date).extract,
                         url,
                         html,
                         title_hint,

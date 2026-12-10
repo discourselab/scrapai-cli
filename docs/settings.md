@@ -28,6 +28,7 @@ Section keys:
 - `follow` — whether to follow matched links (default `true`).
 - `priority` — optional int, 0-1000 (higher rule wins when several match).
 - `deny`, `restrict_xpaths`, `restrict_css`, `tags` — optional per-rule LinkExtractor knobs, passed straight through.
+- `date_bare_time_fallback` — optional bool, only on a section that uses the article reader (`"auto"`): this section's [`DATE_BARE_TIME_FALLBACK`](#date-fallback-to-a-bare-time-date_bare_time_fallback), overriding the spider's.
 
 **One repeating concept: one section per kind of page.** `extract: "auto"` is article-only; non-article pages (products, jobs, listings) need one selector per field.
 
@@ -60,7 +61,7 @@ The first section reads articles (with an `author` override), the second extract
 
 ### Settings still live at the top level (NOT per-section)
 
-`sections` covers URL matching and extraction. Everything else — transport, throughput, PDF handling, DeltaFetch, sitemap — stays in a top-level `settings` block, exactly as below. These are spider-wide and have no per-section form:
+`sections` covers URL matching and extraction. Everything else — transport, throughput, PDF handling, DeltaFetch, sitemap — stays in a top-level `settings` block, exactly as below. These are spider-wide and have no per-section form (the one exception is `DATE_BARE_TIME_FALLBACK`, see the section key `date_bare_time_fallback`):
 
 ```json
 {
@@ -108,6 +109,15 @@ With `sections`, `EXTRACTOR_ORDER` and `FIELDS` are usually no longer hand-writt
 ```
 
 See [extractors.md](extractors.md) for the directive-driven options (`["custom"]` + `FIELDS`). Authoring with `sections`? You normally don't set this by hand — a section's `extract` chooses the path.
+
+## Date fallback to a bare `<time>` (`DATE_BARE_TIME_FALLBACK`)
+
+When OG, JSON-LD, microdata and `itemprop` give no publication date, the reader takes the first bare `<time datetime>` on the page. On page types with no publication date that is often an unrelated date (an event or term start, a footer widget). Turn the fallback off to store no date instead:
+
+```json
+{ "DATE_BARE_TIME_FALLBACK": false }
+```
+Default `true` (unchanged). Set it per section with `"date_bare_time_fallback": false` on a section that uses `"auto"`; the section value overrides the spider's. The structured-metadata chain and any `published_date` selector are unaffected.
 
 ## Pagination via `<link rel="next">`
 

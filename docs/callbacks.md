@@ -90,6 +90,7 @@ A section may mix `"auto"` core fields with a selector override on a specific co
 | `"auto"` | a rule with `callback: "parse_article"` |
 | all selectors | a rule + a generated `parse_section_N` callback holding the `extract` |
 | `"auto"` + overrides | a rule with `callback: "parse_article"` + the override merged into global `settings.FIELDS` |
+| `"auto"` (either form) + `date_bare_time_fallback` | the same, but the rule's callback is a generated `parse_section_N` holding `{"article": {"date_bare_time_fallback": ...}}`: the article reader with that option |
 
 Transport, throughput, `PDF_MODE`, DeltaFetch, and sitemap settings stay in the top-level `settings` block — they are not per-section.
 
