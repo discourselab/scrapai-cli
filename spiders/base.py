@@ -124,7 +124,7 @@ def _pdf_links(response):
 # href must carry one of these hints before it is joined and checked in full.
 _PDF_LINK_HINT = re.compile(
     r"drive\.google\.com|sharepoint\.com|mega(?:\.co)?\.nz|4shared\.com"
-    r"|wpdmdl=|@@download/file|\.pdf",
+    r"|wpdmdl=|/download/[0-9]|@@download/file|\.pdf",
     re.I,
 )
 # A Drive file path, or `/uc` (id in the query), behind an optional
@@ -179,6 +179,8 @@ def _share_link_url(url):
 
 # A Plone file download, `<object id>/@@download/file`.
 _PLONE_DOWNLOAD = re.compile(r"/([^/]*)/@@download/file/?$")
+# A WordPress Download Monitor link, `/download/<id>/`.
+_DLM_DOWNLOAD = re.compile(r"/download/([0-9]+)/?$")
 # Wrappers whose `url` (or google.com/url's `q`) parameter is the real link.
 _URL_WRAPPERS = {
     ("google.com", "/url"): ("url", "q"),
@@ -187,8 +189,9 @@ _URL_WRAPPERS = {
     ("docs.google.com", "/gview"): ("url",),
 }
 # Same-site links whose download must not also be fetched as a page in
-# links_only mode (a WP Download Manager fetch counts as a download).
-_LINKS_ONLY_DENY = [r"[?&]wpdmdl=[0-9]"]
+# links_only mode (a WP Download Manager or Download Monitor fetch counts as
+# a download).
+_LINKS_ONLY_DENY = [r"[?&]wpdmdl=[0-9]", r"/download/[0-9]+/?(?:[?#]|$)"]
 
 
 def _has_non_pdf_extension(segment):
@@ -208,6 +211,8 @@ def _pdf_link_url(url):
     None unless the link is one of: a share link (`_share_link_url`); a WP
     Download Manager link (`?wpdmdl=<id>`), recorded as
     `<scheme>://<host><path>?wpdmdl=<id>` with every other parameter dropped;
+    a WordPress Download Monitor link (`.../download/<id>/`), recorded as
+    `<scheme>://<host>.../download/<id>/` without query or fragment;
     a Plone `<object id>/@@download/file` link, recorded without query or
     fragment; a google.com/url or docs.google.com viewer wrapper around an
     absolute `.pdf` URL, recorded as that inner URL; or a file handler whose
@@ -244,6 +249,10 @@ def _pdf_link_url(url):
     if re.fullmatch(r"[0-9]+", wpdm_id):
         query = f"wpdmdl={wpdm_id}"
         return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    dlm = _DLM_DOWNLOAD.search(parts.path)
+    if dlm:
+        path = parts.path[: dlm.start()] + f"/download/{dlm.group(1)}/"
+        return urlunsplit((parts.scheme, netloc, path, "", ""))
     plone = _PLONE_DOWNLOAD.search(parts.path)
     if plone:
         if _has_non_pdf_extension(plone.group(1)):
@@ -268,6 +277,8 @@ def _pdf_type_unverified(url):
     if parts.hostname in ("drive.google.com", "mega.nz"):
         return True
     if re.search(r"(?:^|&)wpdmdl=[0-9]", parts.query):
+        return True
+    if _DLM_DOWNLOAD.search(parts.path):
         return True
     plone = _PLONE_DOWNLOAD.search(parts.path)
     return bool(plone) and not plone.group(1).lower().endswith(".pdf")
@@ -406,8 +417,8 @@ class BaseDBSpiderMixin:
         else:
             name = unquote(os.path.basename(urlparse(url).path)) or url
         metadata = {"content_type": "pdf", "found_on": found_on.url}
-        # Drive, mega, WPDM and Plone links do not show the file type
-        # (docs/requests/31).
+        # Drive, mega, WPDM, Download Monitor and Plone links do not show
+        # the file type (docs/requests/31).
         if _pdf_type_unverified(url):
             metadata["type_unverified"] = True
         return {

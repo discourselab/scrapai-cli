@@ -281,6 +281,8 @@ _4S = "https://www.4shared.com/web/preview/pdf/Ab_C-1"
             "https://example.org/download/r/?refresh=6b1&wpdmdl=3425&ind=0",
             "https://example.org/download/r/?wpdmdl=3425",
         ),
+        ("/download/24304/?tmstv=1700000000", "https://x.com/download/24304/"),
+        ("/download/24304", "https://x.com/download/24304/"),
         (_MEGA, _MEGA),
         ("https://mega.co.nz/file/HJa_m-1#Ag_Rw-9x", _MEGA),
         (f"{_4S}?x=1", _4S),
@@ -319,6 +321,8 @@ def test_pdf_links_dedupes_wpdm_links_on_their_id():
     [
         "/download/r.zip?wpdmdl=105",
         "/download/r/?wpdmdl=abc",
+        "/download/app/",
+        "/download/24304/r.zip",
         "https://mega.nz/folder/hJt#af1",
         "https://mega.nz/#F!hJt!af1",
         "https://mega.nz/file/HJa_m-1",
@@ -347,6 +351,7 @@ def test_url_only_item_marks_unverified_types_for_new_hosts():
 
     assert meta(_MEGA)["type_unverified"] is True
     assert meta("https://x.com/d/r/?wpdmdl=7")["type_unverified"] is True
+    assert meta("https://x.com/download/24304/")["type_unverified"] is True
     assert meta("https://x.com/p/r/@@download/file")["type_unverified"] is True
     assert "type_unverified" not in meta(_4S)
     assert "type_unverified" not in meta("https://x.com/r.pdf/@@download/file")
@@ -372,7 +377,10 @@ async def test_links_only_yields_a_mega_row_with_its_key(monkeypatch):
 
 
 def test_wpdm_links_not_followed_in_links_only_mode():
-    html = '<a href="https://x.com/d/r/?wpdmdl=105">d</a><a href="/p">p</a>'
+    html = (
+        '<a href="https://x.com/d/r/?wpdmdl=105">d</a>'
+        '<a href="/download/24304/?tmstv=1">m</a><a href="/p">p</a>'
+    )
     resp = HtmlResponse(url="https://x.com/", body=html.encode())
     links_only = _build([_rule(allow=[".*"])]).rules[0].link_extractor
     urls = [link.url for link in links_only.extract_links(resp)]
