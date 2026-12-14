@@ -58,7 +58,7 @@ Each spider is reviewed once and ends closed in `_audit/review_log.md`: coverage
 
 ## `/spider-review` — the per-spider procedure
 
-Effort levels (batch confirm / batch repair / hard repair), a `sonnet` probe stage and an `opus` diagnose stage handing over a structured evidence bundle, the POLITENESS rules, the proxy ladder for sites that refuse us, the yardstick checks (every sitemap URL without a row accounted for), temporal coverage against the site's own history, and PDF rows checked as rows. Run alone, it proposes and waits; under `/project-review` its autonomy rules apply.
+Effort levels (batch confirm / batch repair / hard repair), a `sonnet` probe stage and an `opus` diagnose stage handing over a structured evidence bundle, the POLITENESS rules, the transport check and route ladder for sites that refuse us, the yardstick checks (every sitemap URL without a row accounted for), temporal coverage against the site's own history, and PDF rows checked as rows. Run alone, it proposes and waits; under `/project-review` its autonomy rules apply.
 
 ## `/spider-slow` — crawl ops
 

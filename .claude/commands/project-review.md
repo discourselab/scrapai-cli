@@ -80,7 +80,7 @@ Before writing, check each flag against these rules; rewrite it if it fails any.
 
 **Comes to the user**, never decided alone:
 - Scope questions `project.json` does not answer: a page type that is neither plainly content under its goal and content_focus nor named in its exclusions (what belongs in the knowledge base is then the user's call).
-- Expensive work: any crawl estimated over 48 hours, a long crawl for a small gap (see the cost rule), or anything that needs a residential proxy in production (sticky residential is preferred over rotating; see the proxy ladder in `spider-review.md`).
+- Expensive work: any crawl estimated over 48 hours, a long crawl for a small gap (see the cost rule), or anything that needs the rotating residential proxy, test or production (static residential comes first and needs no go-ahead; see the route ladder in `spider-review.md` step 2d).
 - Verdicts that are not certain, fixes with more than one reasonable option, and removing a spider.
 - A route that needs a new named proxy port in `.env` (only the user edits `.env`).
 - The fix and its `--limit 5` test may still go ahead; only the crawl, or the record, waits.
@@ -96,7 +96,7 @@ Before writing, check each flag against these rules; rewrite it if it fails any.
 - **The browser is the last resort** (`docs/cloudflare.md`): browser crawls are much slower and only 3 run at a time. No browser crawl is queued, new or relaunched, without a transport check recorded in the spider's section of `review_progress.md`:
   - Order: plain HTTP, then curl_cffi (never for a `USE_SITEMAP` spider: it breaks sitemap parsing), then the browser. Move up only when the step below got a real challenge page or a page whose content is missing until JavaScript runs.
   - Two browser needs: content that appears only after JavaScript runs takes `BROWSER_ENABLED`, after looking for a route without JavaScript (an API or feed the site's own pages call, the sitemap, `GENERATED_URLS`); a challenge takes `CLOUDFLARE_ENABLED` with `CLOUDFLARE_STRATEGY: hybrid` (the default: the browser solves the challenge once, then plain requests carry its cookie), and `browser_only` only when hybrid is shown to fail. Hybrid runs with `--proxy-type none` or `auto`: with a named proxy its plain requests come from a different IP than the browser's unless the browser service runs on that proxy too.
-  - An IP refusal (403/429, a rate-limit or IP-block page) is not a transport problem: it takes the proxy ladder (`spider-review.md` step 2c), never the browser.
+  - An IP refusal (403/429, a rate-limit or IP-block page) is not a transport problem: it takes the route ladder (`spider-review.md` step 2d), never the browser.
   - Evidence: each step is one `review_inspect.py` fetch of the same content page, at least 60 s after the previous request, outside the test and review budgets. Record its status code, page title and whether the page body is there, and judge by those, not by the `is_blocked` line (Cloudflare's passive script on normal pages trips it). A note such as "HTTP blocked" is no evidence. Later reviews and relaunches reuse the result; it is redone only when the site changes or a crawl is refused.
   - Every browser spider gets this check in its review; a lighter transport that passes replaces the browser, as a clear fix.
   - The estimate of a browser crawl shows its browser time next to the same crawl's time over HTTP.
