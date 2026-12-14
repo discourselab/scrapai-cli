@@ -27,6 +27,7 @@ def make_spider(source):
     spider._included_key = source.get("included_key", "included")
     spider._require_field = source.get("require", "url")
     spider._map = source.get("map") or {}
+    spider.custom_settings = {}
 
     class _Cfg:
         id = 42
@@ -124,7 +125,7 @@ def test_build_item_maps_template_include_list_and_processors():
     spider = make_spider(BASIC_SOURCE)
     rec = record(7, title="T", date="1998-05-01", file_id="f1")
     included = spider._index_included([included_file("f1", "/files/report.pdf")])
-    item = spider._build_item(rec, included)
+    item = spider._build_item(rec, included, [])
     assert item["url"] == "https://repo.example/node/7"
     assert item["title"] == "T"
     assert str(item["published_date"]).startswith("1998-05-01")
@@ -136,7 +137,7 @@ def test_build_item_maps_template_include_list_and_processors():
 def test_build_item_missing_include_yields_null_field_not_crash():
     spider = make_spider(BASIC_SOURCE)
     rec = record(8, title="T", file_id="ghost")  # relationship present, not included
-    item = spider._build_item(rec, included={})
+    item = spider._build_item(rec, included={}, raw=[])
     assert item["pdf_urls"] is None
     assert item["url"] == "https://repo.example/node/8"
 
@@ -145,7 +146,7 @@ def test_build_item_require_skips_records_without_url():
     spider = make_spider(BASIC_SOURCE)
     rec = record(None, title="unpublished parent")
     rec["attributes"]["nid"] = None
-    assert spider._build_item(rec, included={}) is None
+    assert spider._build_item(rec, included={}, raw=[]) is None
 
 
 @pytest.mark.asyncio
@@ -187,6 +188,84 @@ async def test_parse_item_limit_stops_pagination():
     }
     results = [x async for x in spider.parse(make_response(doc))]
     assert not any(isinstance(r, Request) for r in results)
+
+
+WP_SOURCE = {
+    "records": "body",
+    "next": None,
+    "map": {
+        "url": "link",
+        "title": {"path": "title.rendered", "processors": [{"type": "html_to_text"}]},
+        "content": {
+            "path": "content.rendered",
+            "processors": [{"type": "html_to_text"}],
+        },
+    },
+}
+
+
+def wp_doc(*posts):
+    return {"body": list(posts)}
+
+
+def wp_post(link, content):
+    return {
+        "link": link,
+        "title": {"rendered": "A &amp; B"},
+        "content": {"rendered": content},
+    }
+
+
+@pytest.mark.asyncio
+async def test_parse_links_only_yields_pdf_links_from_raw_html():
+    spider = make_spider(WP_SOURCE)
+    post = wp_post(
+        "https://wp.example/2020/post/",
+        '<p>See <a href="/files/r.pdf">report</a>, <a href="r.pdf?x=1">again</a>, '
+        '<a href="/files/r.pdf">dup</a> and <a href="/page/">a page</a>.</p>',
+    )
+    results = [x async for x in spider.parse(make_response(wp_doc(post)))]
+    assert [r["url"] for r in results] == [
+        "https://wp.example/2020/post/",
+        "https://wp.example/files/r.pdf",
+        "https://wp.example/2020/post/r.pdf?x=1",
+    ]
+    article = results[0]
+    assert article["title"] == "A & B"
+    assert article["content"] == "See report, again, dup and a page."
+    for pdf in results[1:]:
+        assert pdf["content"] == ""
+        assert pdf["source"] == "repository_spider"
+        assert pdf["metadata_json"] == {
+            "content_type": "pdf",
+            "found_on": "https://wp.example/2020/post/",
+        }
+    assert spider._items_scraped == 1  # PDF rows are not counted, as on HTML spiders
+
+
+@pytest.mark.asyncio
+async def test_parse_extract_mode_and_no_links_yield_no_pdf_items():
+    spider = make_spider(WP_SOURCE)
+    spider.custom_settings = {"PDF_MODE": "extract"}
+    post = wp_post("https://wp.example/p/", '<a href="/f.pdf">f</a>')
+    results = [x async for x in spider.parse(make_response(wp_doc(post)))]
+    assert [r["url"] for r in results] == ["https://wp.example/p/"]
+
+    spider.custom_settings = {}
+    plain = wp_post("https://wp.example/q/", "<p>No links here.</p>")
+    results = [x async for x in spider.parse(make_response(wp_doc(plain)))]
+    assert [r["url"] for r in results] == ["https://wp.example/q/"]
+
+
+@pytest.mark.asyncio
+async def test_parse_relative_or_empty_record_url_yields_no_pdf_items():
+    spider = make_spider({**WP_SOURCE, "require": None})
+    posts = [
+        wp_post("/p/", '<a href="/f.pdf">f</a>'),
+        wp_post("", '<a href="/g.pdf">g</a>'),
+    ]
+    results = [x async for x in spider.parse(make_response(wp_doc(*posts)))]
+    assert [r["url"] for r in results] == ["/p/", None]
 
 
 # --- config lookup: name + project (docs/requests/28) ----------------------

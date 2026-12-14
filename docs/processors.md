@@ -275,6 +275,29 @@ Parse datetime string into ISO format.
 
 ---
 
+### 9. html_to_text
+
+Strip HTML tags and decode entities, e.g. for JSON APIs that return rendered HTML (WordPress `content.rendered`). Block elements and `<br>` become line breaks; `script`/`style` are dropped.
+
+**Parameters:** None
+
+**Example:**
+```json
+{
+  "path": "content.rendered",
+  "processors": [{"type": "html_to_text"}]
+}
+```
+
+**Input → Output:**
+```
+"<p>Vietnam&#8217;s plan</p><p>Part&nbsp;two</p>" → "Vietnam’s plan\nPart two"
+```
+
+**Works on:** Strings and lists of strings
+
+---
+
 ## Processor Chaining
 
 Processors run sequentially. Output of one becomes input to the next.

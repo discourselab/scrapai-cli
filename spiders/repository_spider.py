@@ -17,10 +17,11 @@ import logging
 
 import scrapy
 from scrapy import Request
+from scrapy.http import HtmlResponse
 
 from core.db import get_db
 from core.models import Spider
-from .base import BaseDBSpiderMixin
+from .base import BaseDBSpiderMixin, _pdf_links
 
 logger = logging.getLogger(__name__)
 
@@ -156,8 +157,9 @@ class RepositoryDatabaseSpider(BaseDBSpiderMixin, scrapy.Spider):
 
         emitted = 0
         for record in records:
+            raw = []
             try:
-                item = self._build_item(record, included)
+                item = self._build_item(record, included, raw)
             except Exception as e:
                 logger.warning(f"Skipping record ({e}) at {response.url}")
                 continue
@@ -166,6 +168,11 @@ class RepositoryDatabaseSpider(BaseDBSpiderMixin, scrapy.Spider):
             yield item
             self._items_scraped += 1
             emitted += 1
+            # links_only: PDF links in the record's HTML become URL-only items,
+            # as on the HTML spiders' pages. Extract mode is not supported here.
+            if self._pdf_mode() == "links_only":
+                for pdf_item in self._record_pdf_items(item, raw):
+                    yield pdf_item
 
         logger.info(
             f"Repository page {response.url}: {len(records)} records, {emitted} emitted"
@@ -182,8 +189,10 @@ class RepositoryDatabaseSpider(BaseDBSpiderMixin, scrapy.Spider):
 
     # ---- mapping helpers -------------------------------------------------
 
-    def _build_item(self, record, included):
-        """Map one JSON record to a pipeline item, or None to skip it."""
+    def _build_item(self, record, included, raw):
+        """Map one JSON record to a pipeline item, or None to skip it.
+        Each mapped string value is appended to `raw` as read from the
+        record, before template and processors."""
         from core.processors import apply_processors
 
         item = {
@@ -206,6 +215,8 @@ class RepositoryDatabaseSpider(BaseDBSpiderMixin, scrapy.Spider):
                     continue
 
             value = self._first_path(base, spec.get("paths") or spec.get("path"))
+            if isinstance(value, str):
+                raw.append(value)
 
             template = spec.get("template")
             if template and value not in (None, "", []):
@@ -228,6 +239,19 @@ class RepositoryDatabaseSpider(BaseDBSpiderMixin, scrapy.Spider):
         if require and not item.get(require):
             return None
         return item
+
+    def _record_pdf_items(self, item, raw):
+        """URL-only PDF items for the PDF links in a record's raw HTML values,
+        resolved against and found on the record's URL."""
+        url = item.get("url")
+        html = "\n".join(v for v in raw if "<" in v)
+        if not html or not str(url).startswith(("http://", "https://")):
+            return []
+        page = HtmlResponse(url=url, body=html.encode("utf-8"), encoding="utf-8")
+        return [
+            self._url_only_pdf_item(purl, page, "repository_spider")
+            for purl in _pdf_links(page)
+        ]
 
     def _resolve_include(self, record, relationship, included):
         """Follow a JSON:API relationship to its resource in `included`."""

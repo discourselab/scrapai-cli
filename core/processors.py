@@ -4,10 +4,12 @@ Processors transform extracted values (strip whitespace, cast types, apply regex
 Each processor is a pure function registered in the PROCESSORS dict.
 """
 
+import html
 import re
 import logging
 from typing import Any, List, Dict, Optional
 from datetime import datetime
+from bs4 import BeautifulSoup
 from dateutil import parser as dateutil_parser
 
 try:
@@ -188,6 +190,42 @@ def parse_datetime_processor(
         return None
 
 
+# Elements that start a new line when HTML is flattened to text.
+_BLOCK_TAGS = (
+    "p div li ul ol dl dt dd tr table blockquote pre section article header "
+    "footer figure figcaption h1 h2 h3 h4 h5 h6 hr"
+).split()
+
+
+def html_to_text_processor(value: Any, **kwargs) -> Any:
+    """Strip HTML tags and decode entities (e.g. WordPress `content.rendered`).
+
+    Block elements and <br> become line breaks; runs of whitespace within a
+    line collapse to one space and empty lines are dropped.
+    """
+    if isinstance(value, list):
+        return [html_to_text_processor(v) for v in value]
+    if not isinstance(value, str):
+        return value
+    if "<" in value:
+        soup = BeautifulSoup(value, "lxml")
+        for tag in soup(["script", "style", "noscript", "template"]):
+            tag.decompose()
+        for br in soup.find_all("br"):
+            br.replace_with("\n")
+        for tag in soup.find_all(_BLOCK_TAGS):
+            tag.insert_before("\n")
+            tag.insert_after("\n")
+        for cell in soup.find_all(["td", "th"]):  # a table row stays one line
+            cell.insert_before(" ")
+            cell.insert_after(" ")
+        text = soup.get_text()
+    else:
+        text = html.unescape(value)
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    return "\n".join(line for line in lines if line)
+
+
 # Registry of all processors
 PROCESSORS: Dict[str, callable] = {
     "strip": strip_processor,
@@ -198,6 +236,7 @@ PROCESSORS: Dict[str, callable] = {
     "default": default_processor,
     "lowercase": lowercase_processor,
     "parse_datetime": parse_datetime_processor,
+    "html_to_text": html_to_text_processor,
 }
 
 

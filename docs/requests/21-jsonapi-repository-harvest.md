@@ -59,3 +59,8 @@ item-limit pagination cutoff. Suite: 494 passed; black + flake8 clean.
   when given; without one, a unique name still resolves and an ambiguous name
   raises. This matches request 28, which makes the CLI pass `-a project=<p>` to
   every spider class. Either PR can merge first.
+- HTML fields and PDF links (2026-12-14): the `html_to_text` processor cleans
+  rendered-HTML fields (WordPress REST `content.rendered`), and in the default
+  `PDF_MODE` links_only each record's PDF links, read from its mapped values
+  before processors, become URL-only items found on the record URL, as on the
+  HTML spiders. Extract mode does not follow them here.
