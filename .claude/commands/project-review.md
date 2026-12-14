@@ -80,7 +80,7 @@ Before writing, check each flag against these rules; rewrite it if it fails any.
 
 **Comes to the user**, never decided alone:
 - Scope questions `project.json` does not answer: a page type that is neither plainly content under its goal and content_focus nor named in its exclusions (what belongs in the knowledge base is then the user's call).
-- Expensive work: any crawl estimated over 48 hours, a long crawl for a small gap (see the cost rule), or anything that needs the residential proxy in production.
+- Expensive work: any crawl estimated over 48 hours, a long crawl for a small gap (see the cost rule), or anything that needs a residential proxy in production (sticky residential is preferred over rotating; see the proxy ladder in `spider-review.md`).
 - Verdicts that are not certain, fixes with more than one reasonable option, and removing a spider.
 - A route that needs a new named proxy port in `.env` (only the user edits `.env`).
 - The fix and its `--limit 5` test may still go ahead; only the crawl, or the record, waits.

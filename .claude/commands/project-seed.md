@@ -23,7 +23,7 @@ The person running this may not know what it does on its own. Before step 1, tel
 
 - **What runs without asking:** building a spider for each new site (N sites, up to 5 agents at a time); repairing builds (spider config only); a sitemap-skip record for a consolidated portal whose sitemap cannot be scoped; queueing the production crawls of the spiders that pass review, up to 48 hours each; stopping a crawl that is refused, stalled or trapped (`pueue kill`, which kills it at once; its checkpoint is kept).
 - **What it costs:** requests to every site (within the politeness rules: robots `Crawl-delay`, stop at the first refusal), crawl time on this machine, and the datacenter proxy where a site refuses our own IP. Agents run on `sonnet` and `opus`.
-- **What still comes to them:** crawls estimated over 48 hours, the residential proxy in production, scope questions `project.json` does not answer, and anything uncertain.
+- **What still comes to them:** crawls estimated over 48 hours, a residential proxy in production (sticky residential is preferred over rotating; see the proxy ladder in `spider-review.md`), scope questions `project.json` does not answer, and anything uncertain.
 - **What never happens:** edits to `.env` or framework code; deleted files, except the DeltaFetch store and checkpoint that `--reset-deltafetch` clears (a failed build's spider is removed from the database only).
 - **How it reports:** once, when the production crawls are queued; no interim messages. To stop it, tell the agent; running crawls are listed by `pueue status`.
 - **Then `/project-review`:** show its own terms too (its "Before anything runs" section, with this project's numbers), since its briefing is skipped when this run starts it.
