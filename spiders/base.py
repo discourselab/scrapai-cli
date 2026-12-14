@@ -102,6 +102,7 @@ def _pdf_links(response):
         return []  # non-HTML response (a PDF, etc.) has no .css
     out, seen = [], set()
     for h in hrefs:
+        h = h.strip()  # browsers trim whitespace around an href
         if not h:
             continue
         is_pdf = h.lower().split("?")[0].split("#")[0].endswith(".pdf")
@@ -110,8 +111,8 @@ def _pdf_links(response):
         try:
             if is_pdf:
                 u = response.urljoin(h)
-            else:  # urljoin strips only leading whitespace
-                u = _pdf_link_url(response.urljoin(h.strip()))
+            else:
+                u = _pdf_link_url(response.urljoin(h))
         except ValueError:
             continue  # a malformed href (e.g. a broken IPv6 host)
         if u and u not in seen:
@@ -120,8 +121,9 @@ def _pdf_links(response):
     return out
 
 
-# PDF links without `.pdf` at the end of the path (docs/requests/31). A raw
-# href must carry one of these hints before it is joined and checked in full.
+# PDF links without `.pdf` at the end of the path (docs/requests/31). A
+# stripped href must carry one of these hints before it is joined and checked
+# in full.
 _PDF_LINK_HINT = re.compile(
     r"drive\.google\.com|sharepoint\.com|mega(?:\.co)?\.nz|4shared\.com"
     r"|wpdmdl=|/download/[0-9]|@@download/file|\.pdf",

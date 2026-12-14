@@ -182,6 +182,11 @@ def test_pdf_links_strips_whitespace_around_a_sharepoint_link():
     assert _links([f"  {_SP}  "]) == [_SP]
 
 
+def test_pdf_links_strips_whitespace_around_pdf_hrefs():
+    hrefs = ["\n  https://y.org/a.pdf  \n ", " /b.pdf\t"]
+    assert _links(hrefs) == ["https://y.org/a.pdf", "https://x.com/b.pdf"]
+
+
 def test_pdf_links_still_matches_uppercase_pdf_suffix():
     assert _links(["/files/Report.PDF"]) == ["https://x.com/files/Report.PDF"]
 

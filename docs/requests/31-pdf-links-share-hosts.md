@@ -18,7 +18,7 @@ This is not config-fixable: `_pdf_links()` reads no setting, so no spider config
 
 ## Change
 
-- `_pdf_links()` pre-filters each raw href: the existing `.pdf` suffix test, unchanged, or the href contains one of `drive.google.com`, `sharepoint.com`, `mega.nz`, `mega.co.nz`, `4shared.com`, `wpdmdl=`, `/download/<digit>`, `@@download/file` or `.pdf` anywhere (any case; `_PDF_LINK_HINT`). Only those hrefs are joined against the page.
+- `_pdf_links()` strips whitespace around each href, as browsers do (one site's publications page: 36 of 36 PDF links were dropped), then pre-filters it: the existing `.pdf` suffix test, unchanged, or the href contains one of `drive.google.com`, `sharepoint.com`, `mega.nz`, `mega.co.nz`, `4shared.com`, `wpdmdl=`, `/download/<digit>`, `@@download/file` or `.pdf` anywhere (any case; `_PDF_LINK_HINT`). Only those hrefs are joined against the page.
 - Such an href is then checked in full by `_pdf_link_url()`, which returns the URL to record or None. It first tries `_share_link_url()` for the share hosts:
   - Google Drive: host exactly `drive.google.com` and path `/file/d/<id>` (with `/view`, `/preview`, `/edit` or nothing after it), `/file/u/<n>/d/<id>/...`, `/a/<domain>/file/d/<id>/...`, or `/uc`, `/u/<n>/uc` or `/a/<domain>/uc` with an `id=` parameter. Recorded as `https://drive.google.com/file/d/<id>/view`, keeping a `resourcekey` parameter if present; scheme, port and userinfo are dropped. Ids must be ASCII letters, digits, `_` or `-`, are case-sensitive and are never lowercased.
   - SharePoint: host `sharepoint.com` or ending in `.sharepoint.com`, and first path segment `:b:` (any case), whatever follows (`/g/`, `/r/`, `/s/`). Recorded as linked, with surrounding whitespace stripped.
@@ -39,7 +39,7 @@ This is not config-fixable: `_pdf_links()` reads no setting, so no spider config
 
 ## Behavior changes
 
-- `.pdf` links: the same test, the same recorded URL, the same title.
+- `.pdf` links: the same test, the same recorded URL, the same title; an href with whitespace around it now also matches.
 - Never matched: mega `/folder/` and `/#F!` links, mega links without a key, 4shared preview types other than `pdf` and its `/s/` links, Drive folders (`/drive/folders/...`, `/drive/u/<n>/folders/...`), `/open?id=` (which can be a folder), `docs.google.com` documents, look-alike hosts (`drive.google.com.evil.com`, `notsharepoint.com`), SharePoint links with any other type code (`:f:`, `:w:`, `:x:`, `:p:`, `:u:`, ...) and plain SharePoint pages (`/sites/...`).
 - Drive, mega, WP Download Manager, Download Monitor and Plone links do not show the file type, so such a row may not be a PDF (flagged `type_unverified`). This is an accepted trade-off.
 - A `.pdf` wrapped by google.com/url or docs.google.com/viewer is recorded as the inner PDF URL, as if linked directly.
@@ -76,4 +76,4 @@ Following or downloading these links in `extract` mode; PDF URLs wrapped by a re
   - `test_wpdm_links_not_followed_in_links_only_mode` — the rule link extractor drops `?wpdmdl=` and `/download/<id>/` links.
 - Of the 29 cases added for mega, 4shared, WP Download Manager, wrappers, file handlers and Plone, the 14 that expect a row or a denied link fail on the head before that extension; the 15 `ignores` cases pass on both.
 - The Download Monitor additions (2026-12-10): the two new row cases, the `type_unverified` assert and the denied-link assert fail on `ca2924f`; the two new `ignores` cases pass on both.
-- Full unit suite green (546 passed).
+- Full unit suite green (547 passed).
