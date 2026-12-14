@@ -203,6 +203,24 @@ def test_pdf_links_reads_data_downloadurl_and_iframe_src():
     ]
 
 
+def test_pdf_links_reads_imweb_file_attachments():
+    """imweb attachments: relative paths resolve against the upload CDN."""
+    html = (
+        '<a href="#" data-msa-file-url="S2023/abc.pdf">a.pdf</a>'
+        '<a href="#" data-msa-file-url="S2023/def.hwp">b.hwp</a>'
+        '<a href="#" data-msa-file-url="S2023/key.pdf" data-msa-secret="Y">'
+        "k</a>"
+        '<a href="#" data-msa-file-url="https://cdn.example.org/c.pdf">c</a>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/p/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == [
+        "https://cdn.imweb.me/upload/S2023/abc.pdf",
+        "https://cdn.example.org/c.pdf",
+    ]
+
+
 def test_pdf_links_dedupes_a_pdf_both_linked_and_in_a_flipbook():
     html = (
         '<a href="https://example.org/book.pdf">PDF</a>'

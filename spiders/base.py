@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from urllib.parse import urljoin
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,9 @@ _PDF_URL_SOURCES = (
 # DearFlip flipbooks name their PDF only in a `var option_df_<id> = {...}`
 # script, as a JSON string literal (`\/`, `\uXXXX` escapes).
 _DEARFLIP_SOURCE = re.compile(r'"source"\s*:\s*("(?:[^"\\]|\\.)*")')
+# imweb post attachments (`href="#"`) name the file in `data-msa-file-url`,
+# a path relative to imweb's upload CDN.
+_IMWEB_UPLOAD = "https://cdn.imweb.me/upload/"
 
 
 def _dearflip_sources(response):
@@ -131,6 +135,13 @@ def _pdf_links(response):
     try:
         hrefs = response.css(_PDF_URL_SOURCES).getall()
         hrefs += _dearflip_sources(response)
+        hrefs += [
+            urljoin(_IMWEB_UPLOAD, v)
+            for v in response.css(
+                "[data-msa-file-url]:not([data-msa-secret='Y'])"
+                "::attr(data-msa-file-url)"
+            ).getall()
+        ]
     except Exception:
         return []  # non-HTML response (a PDF, etc.) has no .css
     out, seen = [], set()

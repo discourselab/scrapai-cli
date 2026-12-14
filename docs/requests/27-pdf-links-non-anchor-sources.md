@@ -1,9 +1,9 @@
 # Change request: PDF harvest reads non-anchor URL sources
 
 - **Status:** IMPLEMENTED IN THIS INSTANCE (2026-09-28; flipbook, download-button
-  and iframe sources added 2026-12-09)
+  and iframe sources added 2026-12-09; imweb `data-msa-file-url` attachments added 2026-12-14)
 - **File:** `spiders/base.py` — `_pdf_links()`, new `_PDF_URL_SOURCES`,
-  `_dearflip_sources()`
+  `_dearflip_sources()`, `_IMWEB_UPLOAD` and the `data-msa-file-url` read in `_pdf_links()`
 - **Type:** framework change (coverage bugfix)
 - **Requested by:** @MirjamOdile
 
@@ -37,7 +37,7 @@ invisible to the crawl — on the one affected site in a production batch, ~320
 report PDFs across ~200 distinct documents, none of them reachable any other
 way.
 
-The same gap shows up wherever a page names its PDF outside an anchor. Four
+The same gap shows up wherever a page names its PDF outside an anchor. Five
 sources are covered, each seen in a production batch:
 
 | Source | Markup | Evidence |
@@ -46,6 +46,7 @@ sources are covered, each seen in a production batch:
 | DearFlip flipbook | `<div class="_df_book">` + `var option_df_<id> = {"source":"https:\/\/…pdf"}` | one site, 24 flipbook pages (issues, reports, plans) with no PDF row |
 | `data-downloadurl` | WP Download Manager button, `href="#"` | one site, 27 of 30 report download pages with no PDF row |
 | `<iframe src>` | embedded PDF viewer | one site, posts whose only content is an embedded PDF |
+| `data-msa-file-url` | imweb post attachment, `href="#"`; relative paths resolve against `https://cdn.imweb.me/upload/` | two sites, post attachments with no PDF row |
 
 This is not a config-fixable gap. `_pdf_links()` is a module-level function
 taking only a response; it reads no setting, so no spider config can change
@@ -74,8 +75,10 @@ from which each `"source":"…"` literal is decoded with `json.loads` (the URLs 
 JSON-escaped, `\/` and `\uXXXX`). No other script is scanned for `.pdf`
 strings.
 
+imweb post attachments are read separately in `_pdf_links()` with `[data-msa-file-url]:not([data-msa-secret='Y'])::attr(data-msa-file-url)`, each value joined onto `_IMWEB_UPLOAD = "https://cdn.imweb.me/upload/"`.
+
 Everything downstream is unchanged: the same `.pdf` suffix test, the same
-`response.urljoin()`, the same per-page `seen` dedupe, the same
+`response.urljoin()` (except `data-msa-file-url`, which resolves against `https://cdn.imweb.me/upload/`), the same per-page `seen` dedupe, the same
 `_url_only_pdf_item()` row shape, the same non-HTML guard. A PDF offered both as
 an anchor and in another source on one page yields one row.
 
@@ -85,6 +88,8 @@ The `.pdf` suffix test is what makes it safe, and the safety is structural
 rather than incidental: the change alters *where* the crawler looks for a URL,
 never *what counts as a PDF*. Anything newly admitted is by construction a URL
 ending in `.pdf`.
+
+`data-msa-file-url` is the only source that builds a URL, and only from that imweb attribute; the CDN URL was checked live (200, `application/pdf`, no token), and attachments on secret posts (`data-msa-secret="Y"`) are skipped so the site's access gate is not bypassed.
 
 Measured against every saved page fixture in this working copy — 303 parsable
 files spanning six projects and 263 spiders:
@@ -125,8 +130,10 @@ handler) is ignored exactly as a non-PDF anchor is.
   - `test_pdf_links_reads_data_downloadurl_and_iframe_src` — `.pdf` values
     taken, a non-PDF iframe ignored.
   - `test_pdf_links_dedupes_a_pdf_both_linked_and_in_a_flipbook` — one row.
+  - `test_pdf_links_reads_imweb_file_attachments` — relative path resolved against the imweb CDN, absolute kept, non-PDF and secret-post attachments ignored.
 - Both saved flipbook pages from the affected site yield their flipbook PDF.
-- Full unit suite green (478 passed).
+- The 4 saved imweb post pages each yield their one attachment PDF.
+- Full unit suite green (479 passed).
 - Live, end to end on the affected site, with **no PDF-specific spider config
   and the project's stock field schema** — so the harvest is the framework's
   alone:
