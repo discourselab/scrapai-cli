@@ -1,4 +1,4 @@
-"""Fetch ONE page exactly the way the spider does: no escalation, no retry.
+"""Fetch ONE page in the transport and route you name: no escalation, no retry.
 
 The review skills' fetch tool (spider-review, spider-slow, subset-portal
 checks). `./scrapai inspect` is for building spiders: when refused it
@@ -10,7 +10,9 @@ and stops there.
 usage: [<NAME>_PROXY_PORT=<port>] \\
          .venv/bin/python .claude/tools/review_inspect.py \\
            <http|cffi|browser> <url> <proxy_name|none> <outfile.html>
-  transport: the spider's own. http = plain HTTP, cffi = CURL_CFFI_ENABLED,
+  transport: the spider's own, except in spider-review step 2c (the
+             transport check), which names the transport under test.
+             http = plain HTTP, cffi = CURL_CFFI_ENABLED,
              browser = CLOUDFLARE_ENABLED / BROWSER_ENABLED: the shared
              browser service only if it was started with --proxy-type none
              (its own proxy chain would escalate a refused direct fetch to
@@ -18,8 +20,11 @@ usage: [<NAME>_PROXY_PORT=<port>] \\
              browser, direct only, under xvfb-run on a headless server.
              A browser fetch is one page, but the Cloudflare check inside it
              can take more than one navigation.
-  route: none = direct, our own IP (a spider with no PROXY_TYPE);
-         a named proxy from .env (docs/proxies.md) for http/cffi.
+  route: the spider's own, except in spider-review step 2d (the route
+         ladder), which names the proxy under test. none = direct, our own
+         IP (a spider with no PROXY_TYPE); a named proxy from .env
+         (docs/proxies.md) for http/cffi. Rotating residential only with
+         the user's go-ahead.
          browser + a proxy is refused: this tool fetches browser pages direct.
   On a failed fetch it exits non-zero with FETCH FAILED and writes no file.
   The optional port override picks another sticky IP. It is a shell variable
