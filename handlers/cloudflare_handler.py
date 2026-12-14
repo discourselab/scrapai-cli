@@ -20,6 +20,7 @@ browser_only (slow, for JS-rendered SPAs that need a real browser every page):
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from typing import Dict, Optional
@@ -383,6 +384,16 @@ class CloudflareDownloadHandler:
         session_name = spider_settings.get("SESSION")
         wait_selector = spider_settings.get("CF_WAIT_SELECTOR")
         wait_timeout = spider_settings.get("CF_WAIT_TIMEOUT", 10)
+        # PDF_BUTTONS: the first entry whose `match` regex finds the URL names
+        # the button the service clicks to capture PDF URLs (none: no click).
+        pdf_button = next(
+            (
+                b["selector"]
+                for b in spider_settings.get("PDF_BUTTONS") or []
+                if re.search(b["match"], url)
+            ),
+            None,
+        )
 
         def _call():
             resp = browser_client.request(
@@ -391,6 +402,7 @@ class CloudflareDownloadHandler:
                 session=session_name,
                 wait_selector=wait_selector,
                 wait_timeout=wait_timeout,
+                pdf_button=pdf_button,
             )
             if resp is None:
                 # Service down (e.g. someone ran `browser stop`) — restart + retry.
@@ -401,6 +413,7 @@ class CloudflareDownloadHandler:
                         session=session_name,
                         wait_selector=wait_selector,
                         wait_timeout=wait_timeout,
+                        pdf_button=pdf_button,
                     )
             return resp
 

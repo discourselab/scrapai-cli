@@ -217,6 +217,26 @@ Controls what happens when the crawl encounters a `.pdf` link. Default is `links
 ```
 `extract` follows each `.pdf` link, downloads it, and extracts its text via `pypdfium2`. Born-digital PDFs only — there is no OCR, so a scanned/image-only PDF (no text layer) gracefully falls back to a URL-only item with empty content, as do unparseable bytes or a missing `pypdfium2`.
 
+### PDF buttons without a link (`PDF_BUTTONS`)
+
+For sites whose PDF download control is a `<button>` with no href that calls `window.open(<pdf url>)` from JavaScript, so the URL never appears in the page. Top-level setting, opt-in, browser-rendered pages only: every page under `"CLOUDFLARE_STRATEGY": "browser_only"`, only the verify render under hybrid.
+
+```json
+{
+  "PDF_BUTTONS": [
+    {
+      "match": "/research/publications/[0-9a-f-]+$",
+      "selector": "button:has-text(\"원문 다운로드\"), button:has-text(\"Download PDF\")"
+    }
+  ]
+}
+```
+
+- `match` — URL regex; the first entry that matches a page is used, other pages are never clicked
+- `selector` — Playwright selector for the button
+
+On a matching page the browser service waits up to `CF_WAIT_TIMEOUT` seconds for the button, replaces `window.open` with a recorder, blocks page navigation, clicks each enabled match once (at most 5; disabled ones are skipped) and records the http(s) URLs `window.open` was called with. No window is opened, the page does not navigate, and the captured URLs are not followed. Under `PDF_MODE=links_only` each URL becomes a URL-only PDF row with `found_on` = the page, whatever its URL looks like; `PDF_MODE=extract` does not record them. A running browser service must be restarted (`./scrapai browser stop`) to pick up this feature, and pages already in DeltaFetch only gain rows after a `--reset-deltafetch` crawl.
+
 ## Infinite scroll
 
 ```json

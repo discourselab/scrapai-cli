@@ -95,14 +95,20 @@ def _extract_pdf_text(pdf_bytes):
 
 
 def _pdf_links(response):
-    """Absolute PDF URLs linked on an HTML page. [] for non-HTML responses."""
+    """Absolute PDF URLs linked on an HTML page, plus those the browser service
+    captured from a PDF_BUTTONS click (<link rel="scrapai-pdf">). [] for
+    non-HTML responses."""
     try:
         hrefs = response.css("a::attr(href)").getall()
+        buttons = response.css('link[rel="scrapai-pdf"]::attr(data-url)').getall()
     except Exception:
         return []  # non-HTML response (a PDF, etc.) has no .css
+    pdfs = [
+        h for h in hrefs if h and h.lower().split("?")[0].split("#")[0].endswith(".pdf")
+    ]
     out, seen = [], set()
-    for h in hrefs:
-        if h and h.lower().split("?")[0].split("#")[0].endswith(".pdf"):
+    for h in pdfs + buttons:
+        if h:
             u = response.urljoin(h)
             if u not in seen:
                 seen.add(u)
