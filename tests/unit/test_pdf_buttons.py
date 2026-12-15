@@ -23,15 +23,16 @@ BUTTON = 'button:has-text("원문 다운로드")'
 
 
 class FakeButton:
-    def __init__(self, page, opens, disabled=False, navigates=False):
+    def __init__(self, page, opens, disabled=False, navigates=False, spins=False):
         self.page, self.opens, self.disabled, self.clicks = page, opens, disabled, 0
-        self.navigates = navigates
+        self.navigates, self.spins, self.spinning = navigates, spins, False
 
     async def is_disabled(self):
         return self.disabled
 
     async def click(self, timeout=None):
         self.clicks += 1
+        self.spinning = self.spins  # icon swapped: the selector stops matching
         if self.navigates:  # onClick sets location.href: a main-frame request
             route = FakeRoute(self.opens, self.page.main_frame)
             await self.page.route_handler(route)
@@ -62,17 +63,36 @@ class FakeRoute:
         self.outcome = "continued"
 
 
+class FakeNth:
+    """A Playwright nth locator: resolved again on every call."""
+
+    def __init__(self, locator, i):
+        self.locator, self.i = locator, i
+
+    async def is_disabled(self):
+        return await self.locator.matches()[self.i].is_disabled()
+
+    async def click(self, timeout=None):
+        await self.locator.matches()[self.i].click(timeout)
+
+
 class FakeLocator:
     def __init__(self, buttons):
         self.buttons = buttons
         self.first = self
 
+    def matches(self):
+        return [b for b in self.buttons if not b.spinning]
+
     async def wait_for(self, state=None, timeout=None):
-        if not self.buttons:
+        if not self.matches():
             raise TimeoutError("not found")
 
     async def all(self):
-        return self.buttons
+        return [FakeNth(self, i) for i in range(len(self.matches()))]
+
+    async def element_handles(self):
+        return self.matches()
 
 
 class FakePage:
@@ -190,6 +210,16 @@ async def test_cf_verify_clicks_each_match_once_and_keeps_http_urls():
     assert page.route_handler is None  # navigation block removed afterwards
     resp_obj = HtmlResponse(url=PAGE, body=resp["html"].encode(), encoding="utf-8")
     assert _pdf_links(resp_obj) == ["https://e.org/files/b.pdf", VIEW]
+
+
+async def test_cf_verify_clicks_every_button_when_a_click_changes_the_matches():
+    page = FakePage()
+    urls = [f"https://e.org/files/{n}.pdf" for n in "abcde"]
+    page.buttons = [FakeButton(page, u, spins=True) for u in urls]
+    resp = await _verify(page, pdf_button=BUTTON)
+    assert [b.clicks for b in page.buttons] == [1, 1, 1, 1, 1]
+    resp_obj = HtmlResponse(url=PAGE, body=resp["html"].encode(), encoding="utf-8")
+    assert _pdf_links(resp_obj) == urls
 
 
 async def test_cf_verify_aborts_navigation_during_clicks():

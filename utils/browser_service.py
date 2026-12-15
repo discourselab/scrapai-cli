@@ -134,7 +134,9 @@ async def _pdf_button_urls(page, selector, timeout):
     await page.route("**/*", _no_navigation)
     clicked = 0
     try:
-        for button in (await buttons.all())[:_MAX_PDF_BUTTONS]:
+        # Pinned before any click: a click may change which elements match
+        # (e.g. icon swapped for a spinner), which shifts nth-based locators.
+        for button in (await buttons.element_handles())[:_MAX_PDF_BUTTONS]:
             try:
                 if not await button.is_disabled():
                     await button.click(timeout=5000)
