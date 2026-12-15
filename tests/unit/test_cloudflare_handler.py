@@ -137,6 +137,53 @@ class TestBlockDetection:
         assert handler._is_blocked(html) is True
 
     @pytest.mark.unit
+    def test_detects_hashcash_pow_interstitial(self):
+        """nginx hashcash proof-of-work page: no Cloudflare marker at all."""
+        handler = CloudflareDownloadHandler({})
+        html = (
+            "<!DOCTYPE html><title>Checking your browser...</title>"
+            "<noscript><p>Javascript required</p></noscript>"
+            '<script>window.HASHCASH_CONFIG={prefix:"0000",minTime:1500};</script>'
+            '<script src="/__challenge/challenge.js"></script>'
+            "<div id=main><h1 id=head></h1></div>"
+        )
+
+        assert handler._is_blocked(html) is True
+
+    @pytest.mark.unit
+    def test_detects_hosting_cdn_pow_page(self):
+        """CDN proof-of-work page whose title is not exactly 'Just a moment...'."""
+        handler = CloudflareDownloadHandler({})
+        html = (
+            "<html><head><title>Checking your browser before accessing. "
+            "Just a moment...</title></head><body>"
+            '<script src="/hcdn-cgi/jschallenge"></script>'
+            "<p>Please wait.</p></body></html>"
+        ) + "<!-- padding -->" * 400
+
+        assert handler._is_blocked(html) is True
+
+    @pytest.mark.unit
+    def test_detects_checking_browser_title_with_attributes(self):
+        handler = CloudflareDownloadHandler({})
+        html = '<title lang="en">\n  Checking your browser...</title>' + "x" * 6000
+
+        assert handler._is_blocked(html) is True
+
+    @pytest.mark.unit
+    def test_article_mentioning_checking_your_browser_not_blocked(self):
+        """The phrase in an article body (not the title) is not a block."""
+        handler = CloudflareDownloadHandler({})
+        html = (
+            "<html><head><title>Why sites keep checking your browser</title>"
+            "</head><body><p>Some sites show a checking your browser page.</p>"
+            + "<p>Content here</p>" * 500
+            + "</body></html>"
+        )
+
+        assert handler._is_blocked(html) is False
+
+    @pytest.mark.unit
     def test_no_block_on_normal_html(self):
         """Test that normal HTML is not flagged as blocked."""
         handler = CloudflareDownloadHandler({})
@@ -437,6 +484,71 @@ class TestBrowserOnlyStrategy:
             await handler._browser_only_fetch_async(request, spider)
 
 
+class TestBrowserOnlyReverify:
+    """browser_only treats a challenge page as a block, as hybrid does: one
+    re-solve in the browser, never a stored challenge page."""
+
+    CHALLENGE = (
+        "<html><head><title>Just a moment...</title></head><body>"
+        "<p>Performing security verification</p></body></html>"
+    )
+
+    def _spider(self):
+        spider = Mock()
+        spider.name = "s"
+        spider.custom_settings = {"CLOUDFLARE_STRATEGY": "browser_only"}
+        return spider
+
+    @pytest.mark.unit
+    async def test_challenge_is_reverified_and_real_page_returned(self):
+        handler = CloudflareDownloadHandler({})
+        real = "<html><body>" + "<p>article</p>" * 500 + "</body></html>"
+        handler._verify_via_service = AsyncMock(
+            side_effect=[(self.CHALLENGE, {}, "UA"), (real, {}, "UA")]
+        )
+
+        html = await handler._browser_only_fetch_async(
+            Request("https://site01.example/a"), self._spider()
+        )
+
+        assert html == real
+        calls = handler._verify_via_service.await_args_list
+        assert len(calls) == 2
+        assert calls[1].kwargs == {"reverify": True}
+
+    @pytest.mark.unit
+    async def test_still_challenged_after_reverify_raises(self):
+        handler = CloudflareDownloadHandler({})
+        handler._verify_via_service = AsyncMock(return_value=(self.CHALLENGE, {}, "UA"))
+
+        with pytest.raises(Exception, match="Still blocked after reverify"):
+            await handler._browser_only_fetch_async(
+                Request("https://site01.example/a"), self._spider()
+            )
+        assert handler._verify_via_service.await_count == 2
+
+    @pytest.mark.unit
+    async def test_hybrid_reverify_asks_the_service_to_resolve(self):
+        """A reverify after a block re-solves; a host's first verify does not."""
+        handler = CloudflareDownloadHandler({})
+        handler._verify_via_service = AsyncMock(return_value=("<html/>", {}, "UA"))
+        CloudflareDownloadHandler._refresh_lock = None
+        CloudflareDownloadHandler._cookie_cache.pop("reverify_key", None)
+        spider = self._spider()
+
+        await handler._reverify(
+            "reverify_key", "https://site01.example/a", spider, None
+        )
+        seq = CloudflareDownloadHandler._cookie_cache["reverify_key"]["seq"]
+        await handler._reverify("reverify_key", "https://site01.example/a", spider, seq)
+
+        flags = [
+            c.kwargs["reverify"] for c in handler._verify_via_service.await_args_list
+        ]
+        assert flags == [False, True]
+        CloudflareDownloadHandler._cookie_cache.pop("reverify_key", None)
+
+
 def _retry_exceptions():
     """The exception types Scrapy's RetryMiddleware actually retries."""
     from scrapy.settings.default_settings import RETRY_EXCEPTIONS
@@ -480,7 +592,7 @@ class TestUnreachableServiceIsRetryable:
         spider.name = "s"
         spider.custom_settings = {}
 
-        async def fake_verify(url, sp):
+        async def fake_verify(url, sp, reverify=False):
             return None
 
         monkeypatch.setattr(handler, "_verify_via_service", fake_verify)

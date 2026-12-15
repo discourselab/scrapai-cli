@@ -15,7 +15,7 @@ import json
 import os
 from urllib.parse import urlparse
 
-from utils.cf_browser import CloudflareBrowserClient
+from utils.cf_browser import CloudflareBrowserClient, is_challenge_title
 from utils.inspector import _capture_screenshot
 from utils.lane_pool import LanePool
 from core import proxy as proxy_mod
@@ -87,6 +87,14 @@ async def _lane_cookies(lane, url):
     return {c["name"]: c["value"] for c in cookies_list if c.get("name")}
 
 
+async def _challenged(lane):
+    """True when the lane's page is still a challenge (by its title)."""
+    try:
+        return is_challenge_title(await lane.page.title())
+    except Exception:
+        return False
+
+
 async def _lane_user_agent(lane):
     try:
         return await lane.page.evaluate("navigator.userAgent")
@@ -135,11 +143,24 @@ async def handle_request(pool, req, stop):
         domain = _domain(req["url"])
         lane = await pool.acquire(domain, _session_file(req))
         async with _nav_lock(domain):
-            html = await lane.fetch(
-                req["url"],
-                wait_selector=req.get("wait_selector"),
-                wait_timeout=req.get("wait_timeout", 10),
-            )
+
+            def fetch():
+                return lane.fetch(
+                    req["url"],
+                    wait_selector=req.get("wait_selector"),
+                    wait_timeout=req.get("wait_timeout", 10),
+                )
+
+            html = await fetch()
+            # The handler got a challenge back. If the lane still gets one
+            # after fetch() (which verifies an unverified lane itself), its
+            # clearance expired: solve once more, then fetch once more.
+            # verify_cloudflare is called directly so a failure fails this
+            # request only and never escalates (relaunches) the shared browser.
+            if req.get("reverify") and html and await _challenged(lane):
+                if not await lane.verify_cloudflare(req["url"]):
+                    return {"ok": False, "error": "reverify failed"}
+                html = await fetch()
             if not html:
                 return {"ok": False, "error": "verify failed"}
             cookies = await _lane_cookies(lane, req["url"])
