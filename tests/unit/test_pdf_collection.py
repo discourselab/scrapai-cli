@@ -310,6 +310,18 @@ _4S = "https://www.4shared.com/web/preview/pdf/Ab_C-1"
             "/pubs/report_pdf/@@download/file?x=1#y",
             "https://x.com/pubs/report_pdf/@@download/file",
         ),
+        (
+            "/Handlers/Download.ashx?IDMF=0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d&x=1",
+            "https://x.com/Handlers/Download.ashx?IDMF=0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+        ),
+        (
+            "/?sdm_process_download=1&download_id=120&x=1",
+            "https://x.com/?sdm_process_download=1&download_id=120",
+        ),
+        (
+            "/?smd_process_download=1&#038;download_id=45",
+            "https://x.com/?smd_process_download=1&download_id=45",
+        ),
     ],
 )
 def test_pdf_links_records_links_without_pdf_suffix(href, recorded):
@@ -341,6 +353,11 @@ def test_pdf_links_dedupes_wpdm_links_on_their_id():
         "/web/viewer.html?file=/docs/a.pdf",
         "/pubs/report.docx/@@download/file",
         "/pubs/report/@@download/image",
+        "/handlers/rss.ashx?feed=1",
+        "/Handlers/Download.ashx?id=7",
+        "/Handlers/Download.ashx?IDMF=not-a-guid",
+        "/?sdm_process_download=1&download_id=abc",
+        "/?sdm_process_download=0&download_id=7",
     ],
 )
 def test_pdf_links_ignores_non_pdf_links_without_suffix(href):
@@ -358,6 +375,13 @@ def test_url_only_item_marks_unverified_types_for_new_hosts():
     assert meta("https://x.com/d/r/?wpdmdl=7")["type_unverified"] is True
     assert meta("https://x.com/download/24304/")["type_unverified"] is True
     assert meta("https://x.com/p/r/@@download/file")["type_unverified"] is True
+    ashx = (
+        "https://x.com/Handlers/Download.ashx?IDMF=0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d"
+    )
+    assert meta(ashx)["type_unverified"] is True
+    sdm = "https://x.com/?sdm_process_download=1&download_id=7"
+    assert meta(sdm)["type_unverified"] is True
+    assert "type_unverified" not in meta("https://x.com/Download.ashx?f=a/r.pdf")
     assert "type_unverified" not in meta(_4S)
     assert "type_unverified" not in meta("https://x.com/r.pdf/@@download/file")
     assert "type_unverified" not in meta("https://x.com/File/?path=a/r.pdf")
@@ -385,11 +409,29 @@ def test_wpdm_links_not_followed_in_links_only_mode():
     html = (
         '<a href="https://x.com/d/r/?wpdmdl=105">d</a>'
         '<a href="/download/24304/?tmstv=1">m</a><a href="/p">p</a>'
+        '<a href="/Handlers/Download.ashx?IDMF=0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d">a</a>'
+        '<a href="/?sdm_process_download=1&download_id=7">s</a>'
     )
     resp = HtmlResponse(url="https://x.com/", body=html.encode())
     links_only = _build([_rule(allow=[".*"])]).rules[0].link_extractor
     urls = [link.url for link in links_only.extract_links(resp)]
     assert urls == ["https://x.com/p"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "/Handlers/Download.ashx?idmf=0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+        "/Handlers/Download.ashx?IDMF=not-a-guid",
+        "/?sdm_process_download=1&download_id=abc",
+        "/?sdm_process_download=10&download_id=7",
+    ],
+)
+def test_unrecorded_download_handler_links_still_followed(href):
+    assert _links([href]) == []
+    resp = HtmlResponse(url="https://x.com/", body=f'<a href="{href}">d</a>'.encode())
+    links_only = _build([_rule(allow=[".*"])]).rules[0].link_extractor
+    assert len(links_only.extract_links(resp)) == 1
 
 
 # --- PDF response detection (a followed/start-url PDF) -----------------------

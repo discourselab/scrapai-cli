@@ -126,7 +126,8 @@ def _pdf_links(response):
 # in full.
 _PDF_LINK_HINT = re.compile(
     r"drive\.google\.com|sharepoint\.com|mega(?:\.co)?\.nz|4shared\.com"
-    r"|wpdmdl=|/download/[0-9]|@@download/file|\.pdf",
+    r"|wpdmdl=|/download/[0-9]|@@download/file|\.pdf"
+    r"|download\.ashx\?|s(?:dm|md)_process_download=",
     re.I,
 )
 # A Drive file path, or `/uc` (id in the query), behind an optional
@@ -183,6 +184,9 @@ def _share_link_url(url):
 _PLONE_DOWNLOAD = re.compile(r"/([^/]*)/@@download/file/?$")
 # A WordPress Download Monitor link, `/download/<id>/`.
 _DLM_DOWNLOAD = re.compile(r"/download/([0-9]+)/?$")
+# An ASP.NET media handler, `Download.ashx?IDMF=<guid>`.
+_ASHX_DOWNLOAD = re.compile(r"/download\.ashx$", re.I)
+_GUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 # Wrappers whose `url` (or google.com/url's `q`) parameter is the real link.
 _URL_WRAPPERS = {
     ("google.com", "/url"): ("url", "q"),
@@ -193,7 +197,15 @@ _URL_WRAPPERS = {
 # Same-site links whose download must not also be fetched as a page in
 # links_only mode (a WP Download Manager or Download Monitor fetch counts as
 # a download).
-_LINKS_ONLY_DENY = [r"[?&]wpdmdl=[0-9]", r"/download/[0-9]+/?(?:[?#]|$)"]
+_LINKS_ONLY_DENY = [
+    r"[?&]wpdmdl=[0-9]",
+    r"/download/[0-9]+/?(?:[?#]|$)",
+    # exactly what _pdf_link_url records, so nothing is denied unrecorded
+    r"/(?i:download\.ashx)\?(?:[^#]*&)?IDMF="
+    r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(?:[&#]|$)",
+    r"^(?=[^#]*[?&]s(?:dm|md)_process_download=1(?:[&#]|$))"
+    r"(?=[^#]*[?&]download_id=[0-9]+(?:[&#]|$))",
+]
 
 
 def _has_non_pdf_extension(segment):
@@ -215,6 +227,10 @@ def _pdf_link_url(url):
     `<scheme>://<host><path>?wpdmdl=<id>` with every other parameter dropped;
     a WordPress Download Monitor link (`.../download/<id>/`), recorded as
     `<scheme>://<host>.../download/<id>/` without query or fragment;
+    an ASP.NET `Download.ashx?IDMF=<guid>` link, recorded with `IDMF` only;
+    a WordPress Simple Download Monitor link
+    (`?sdm_process_download=1&download_id=<id>`, or `smd_`), recorded with
+    those two parameters only;
     a Plone `<object id>/@@download/file` link, recorded without query or
     fragment; a google.com/url or docs.google.com viewer wrapper around an
     absolute `.pdf` URL, recorded as that inner URL; or a file handler whose
@@ -255,6 +271,14 @@ def _pdf_link_url(url):
     if dlm:
         path = parts.path[: dlm.start()] + f"/download/{dlm.group(1)}/"
         return urlunsplit((parts.scheme, netloc, path, "", ""))
+    idmf = (query.get("IDMF") or [""])[0]
+    if _ASHX_DOWNLOAD.search(parts.path) and _GUID.fullmatch(idmf):
+        return urlunsplit((parts.scheme, netloc, parts.path, f"IDMF={idmf}", ""))
+    sdm_id = (query.get("download_id") or [""])[0]
+    for key in ("sdm_process_download", "smd_process_download"):
+        if query.get(key) == ["1"] and re.fullmatch(r"[0-9]+", sdm_id):
+            query = f"{key}=1&download_id={sdm_id}"
+            return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
     plone = _PLONE_DOWNLOAD.search(parts.path)
     if plone:
         if _has_non_pdf_extension(plone.group(1)):
@@ -281,6 +305,10 @@ def _pdf_type_unverified(url):
     if re.search(r"(?:^|&)wpdmdl=[0-9]", parts.query):
         return True
     if _DLM_DOWNLOAD.search(parts.path):
+        return True
+    if _ASHX_DOWNLOAD.search(parts.path) and re.search(r"(?:^|&)IDMF=", parts.query):
+        return True
+    if re.search(r"(?:^|&)s(?:dm|md)_process_download=1(?:&|$)", parts.query):
         return True
     plone = _PLONE_DOWNLOAD.search(parts.path)
     return bool(plone) and not plone.group(1).lower().endswith(".pdf")
