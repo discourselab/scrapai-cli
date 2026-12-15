@@ -487,6 +487,7 @@ class TestIterateRuntime:
         mixin.spider_name = "test_spider"
         mixin.spider_config = MagicMock()
         mixin.spider_config.id = 1
+        mixin.custom_settings = {}
         mixin._items_scraped = 0
         return mixin
 

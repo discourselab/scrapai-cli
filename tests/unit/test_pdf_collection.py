@@ -239,3 +239,84 @@ async def test_sitemap_links_only_yields_url_only_items(monkeypatch):
     assert all(i["metadata_json"]["content_type"] == "pdf" for i in items)
     assert all(i["metadata_json"]["found_on"] == "https://x.com/article" for i in items)
     assert all(i["source"] == "sitemap_spider" for i in items)
+
+
+# --- selector-only section callbacks (docs/requests/45) ----------------------
+
+_SECTION = {"extract": {"title": {"css": "h1::text"}}}
+_PAGE = (
+    "<h1>Case</h1>"
+    '<a href="/files/a.pdf">A</a>'
+    '<a href="https://site01.example/files/b.pdf">B</a>'
+    '<a href="/files/a.pdf">A again</a>'
+)
+
+
+def _page(url, html=_PAGE, meta=None):
+    from scrapy import Request
+
+    req = Request(url=url, meta=meta or {})
+    return HtmlResponse(url=url, body=html.encode(), encoding="utf-8", request=req)
+
+
+async def test_selector_only_section_yields_pdf_rows():
+    spider = _build([])
+    cb = spider._make_callback("parse_section_1", _SECTION)
+    items = [i async for i in cb(_page("https://site01.example/case/1"))]
+    assert items[0]["title"] == "Case"
+    pdfs = items[1:]
+    assert [i["url"] for i in pdfs] == [
+        "https://site01.example/files/a.pdf",
+        "https://site01.example/files/b.pdf",
+    ]
+    assert all(
+        i["metadata_json"]
+        == {"content_type": "pdf", "found_on": "https://site01.example/case/1"}
+        for i in pdfs
+    )
+
+
+async def test_selector_only_section_no_pdf_rows_in_extract_mode():
+    spider = _build([], pdf_mode="extract")
+    cb = spider._make_callback("parse_section_1", _SECTION)
+    items = [i async for i in cb(_page("https://site01.example/case/1"))]
+    assert [i["url"] for i in items] == ["https://site01.example/case/1"]
+
+
+async def test_selector_only_section_page_without_pdfs_yields_item_only():
+    spider = _build([])
+    cb = spider._make_callback("parse_section_1", _SECTION)
+    resp = _page("https://site01.example/case/2", html="<h1>Case</h1>")
+    items = [i async for i in cb(resp)]
+    assert len(items) == 1 and items[0]["title"] == "Case"
+
+
+async def test_iterate_detail_page_yields_pdf_rows():
+    spider = _build([])
+    detail = spider._make_callback("parse_detail", _SECTION)
+    setattr(spider, "parse_detail", detail)
+    listing = spider._make_callback(
+        "parse_list",
+        {
+            "iterate": {
+                "selector": "li",
+                "follow": {
+                    "url": {"css": "a::attr(href)"},
+                    "callback": "parse_detail",
+                },
+            },
+            "extract": {"name": {"css": "a::text"}},
+        },
+    )
+    resp = _page(
+        "https://site01.example/list", html='<li><a href="/case/3">Three</a></li>'
+    )
+    reqs = [r async for r in listing(resp)]
+    assert len(reqs) == 1 and reqs[0].callback is detail
+    items = [i async for i in detail(_page(reqs[0].url, meta=reqs[0].meta))]
+    assert items[0]["name"] == "Three" and items[0]["title"] == "Case"
+    assert len(items) == 3
+    assert all(
+        i["metadata_json"]["found_on"] == "https://site01.example/case/3"
+        for i in items[1:]
+    )
