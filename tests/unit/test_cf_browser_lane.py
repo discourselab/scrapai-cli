@@ -52,3 +52,20 @@ async def test_close_lane_closes_tab_not_context_or_browser():
     client.context.close.assert_not_called()  # shared session, keep it
     client.browser.close.assert_not_called()
     assert client.page is None  # tab released
+
+
+async def test_record_nav_keeps_document_status_and_final_url():
+    lane = CloudflareBrowserClient()
+    lane.page = Mock(url="https://site01.example/en/x")
+    lane.page.evaluate = AsyncMock(return_value=404)
+    await lane._record_nav(Mock(status=200))
+    assert (lane.last_status, lane.last_url) == (404, "https://site01.example/en/x")
+
+
+async def test_record_nav_falls_back_to_goto_status_and_ignores_error_page():
+    lane = CloudflareBrowserClient()
+    lane.last_status, lane.last_url = 200, "https://site01.example/a"
+    lane.page = Mock(url="chrome-error://chromewebdata/")
+    lane.page.evaluate = AsyncMock(return_value=0)
+    await lane._record_nav(Mock(status=503))
+    assert (lane.last_status, lane.last_url) == (503, "https://site01.example/a")

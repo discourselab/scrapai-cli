@@ -78,6 +78,9 @@ class CloudflareBrowserClient:
         self.cf_verified = False
         self.post_cf_delay = post_cf_delay
         self.fetch_lock = None  # Created lazily on first fetch
+        # Status and final URL of the last fetch(), read by the browser service.
+        self.last_status = 200
+        self.last_url = None
         self._lock_init_lock = threading.Lock()
 
         # Not needed with CloakBrowser (automatic bypass), kept for API compat
@@ -483,6 +486,7 @@ class CloudflareBrowserClient:
         Returns:
             HTML content as string, or None if all proxies exhausted
         """
+        self.last_status, self.last_url = 200, url
         # Non-HTML URLs (sitemaps/JSON): bypass browser rendering. Chromium's
         # XSL transform on styled sitemaps mangles response.text(). Try direct
         # HTTP first (fast, works for sites with open sitemaps), then fall
@@ -560,6 +564,7 @@ class CloudflareBrowserClient:
                     await asyncio.sleep(2)
 
                 html = await self._body_or_dom(response)
+                await self._record_nav(response)
                 logger.info(f"Fetched {len(html)} bytes from {url}")
                 return html
 
@@ -606,12 +611,35 @@ class CloudflareBrowserClient:
                         await asyncio.sleep(1.5)  # Additional wait for content
                         html = await self._body_or_dom(response)
 
+                await self._record_nav(response)
                 logger.info(f"Fetched {len(html)} bytes from {url}")
                 return html
 
             except Exception as e:
                 logger.error(f"Error fetching {url}: {e}")
                 return None
+
+    async def _record_nav(self, response):
+        """Record the page's real status and the URL the browser ended on.
+
+        The status is the current document's (Navigation Timing), so a page
+        that reloads itself after a challenge reports the reloaded page, not
+        the challenge; else the goto response's status.
+        """
+        try:
+            status = await self.page.evaluate(
+                "() => (performance.getEntriesByType('navigation')[0] || {})"
+                ".responseStatus || 0"
+            )
+            final = self.page.url
+        except Exception:
+            status, final = 0, None
+        if not isinstance(status, int) or not status:
+            status = getattr(response, "status", None)
+        if isinstance(status, int) and status:
+            self.last_status = status
+        if isinstance(final, str) and final.startswith(("http://", "https://")):
+            self.last_url = final
 
     async def _body_or_dom(self, response) -> str:
         """Return raw response body for non-HTML content, else rendered DOM.
