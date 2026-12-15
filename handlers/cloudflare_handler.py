@@ -269,8 +269,12 @@ class CloudflareDownloadHandler:
         # Fast path: HTTP with the cached cookie.
         html = await self._fetch_with_http(request.url, cached)
 
-        is_utility_file = request.url.endswith(("robots.txt", "sitemap.xml", ".ico"))
-        if not is_utility_file and self._is_blocked(html):
+        is_utility_file = request.url.endswith(("robots.txt", ".ico"))
+        # A challenge served for a sitemap is a block; real sitemap XML never is.
+        is_sitemap_xml = request.url.endswith("sitemap.xml") and (
+            "<urlset" in (html or "") or "<sitemapindex" in (html or "")
+        )
+        if not is_utility_file and not is_sitemap_xml and self._is_blocked(html):
             # Blocked: hold + reverify once + retry with the fresh cookie.
             logger.warning(
                 f"[{spider_name}] Blocked on {urlparse(request.url).hostname} "
