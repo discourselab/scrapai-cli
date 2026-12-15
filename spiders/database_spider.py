@@ -169,8 +169,15 @@ class DatabaseSpider(BaseDBSpiderMixin, CrawlSpider):
                     ]
                 if r.allow_patterns:
                     le_kwargs["allow"] = r.allow_patterns
-                if r.deny_patterns:
-                    le_kwargs["deny"] = r.deny_patterns
+                deny = list(r.deny_patterns or [])
+                if pdf_mode == "links_only":
+                    # Recorded as URL-only rows, so never also fetched
+                    # (docs/requests/31).
+                    from .base import _LINKS_ONLY_DENY
+
+                    deny += _LINKS_ONLY_DENY
+                if deny:
+                    le_kwargs["deny"] = deny
                 if r.restrict_xpaths:
                     le_kwargs["restrict_xpaths"] = r.restrict_xpaths
                 if r.restrict_css:
