@@ -291,6 +291,78 @@ class TestHybridFetchLogic:
         assert handler._is_blocked(normal_html) is False
 
 
+CHALLENGE = (
+    "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>"
+    "<script>window._cf_chl_opt={}</script>"
+    "<script src='https://challenges.cloudflare.com/x.js'></script></body></html>"
+)
+URLSET = (
+    '<?xml version="1.0"?><urlset><url><loc>https://site01.example/a</loc>'
+    "</url></urlset>"
+)
+
+
+class TestUtilityFileBlockCheck:
+    """A challenge served for sitemap.xml is a block (docs/requests/41)."""
+
+    def _setup(self, url, http_body):
+        handler = CloudflareDownloadHandler({})
+        spider = Mock()
+        spider.name = "test_spider"
+        spider.custom_settings = {}
+        request = Mock(spec=Request)
+        request.url = url
+        # Host verified earlier through another URL: no browser HTML to reuse.
+        CloudflareDownloadHandler._cookie_cache = {
+            "test_spider|site01.example": {
+                "cookies": {"cf_clearance": "t"},
+                "user_agent": "Mozilla/5.0",
+                "seq": 1,
+                "timestamp": time.time(),
+            }
+        }
+        handler._fetch_with_http = AsyncMock(return_value=http_body)
+        handler._verify_via_service = AsyncMock(
+            return_value=(URLSET, {"cf_clearance": "t2"}, "Mozilla/5.0")
+        )
+        return handler, spider, request
+
+    @pytest.mark.unit
+    async def test_challenged_sitemap_reverifies_and_returns_xml(self):
+        handler, spider, request = self._setup(
+            "https://site01.example/sitemap.xml", CHALLENGE
+        )
+        html = await handler._hybrid_fetch_async(request, spider)
+        assert html == URLSET
+        handler._verify_via_service.assert_awaited_once()
+
+    @pytest.mark.unit
+    async def test_real_sitemap_is_returned_without_reverify(self):
+        handler, spider, request = self._setup(
+            "https://site01.example/sitemap.xml", URLSET
+        )
+        assert await handler._hybrid_fetch_async(request, spider) == URLSET
+        handler._verify_via_service.assert_not_awaited()
+
+    @pytest.mark.unit
+    async def test_small_sitemap_naming_cloudflare_is_not_blocked(self):
+        body = URLSET.replace("/a<", "/cloudflare-outage<")
+        handler, spider, request = self._setup(
+            "https://site01.example/sitemap.xml", body
+        )
+        assert handler._is_blocked(body)  # the generic check alone blocks it
+        assert await handler._hybrid_fetch_async(request, spider) == body
+        handler._verify_via_service.assert_not_awaited()
+
+    @pytest.mark.unit
+    async def test_robots_txt_stays_exempt(self):
+        handler, spider, request = self._setup(
+            "https://site01.example/robots.txt", CHALLENGE
+        )
+        assert await handler._hybrid_fetch_async(request, spider) == CHALLENGE
+        handler._verify_via_service.assert_not_awaited()
+
+
 class TestErrorHandling:
     """Test error handling in Cloudflare handler."""
 
