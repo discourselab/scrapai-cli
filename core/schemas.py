@@ -147,6 +147,30 @@ class PaginatedListingSchema(BaseModel):
     )
 
 
+class PdfButtonSchema(BaseModel):
+    """A PDF download button with no href: on browser-rendered pages whose URL
+    `match` finds, the browser service clicks `selector` and records the URLs
+    its window.open calls ask for as PDF links."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    match: str = Field(
+        ..., min_length=1, description="URL regex of the pages to click on"
+    )
+    selector: str = Field(
+        ..., min_length=1, description="Playwright selector for the button"
+    )
+
+    @field_validator("match")
+    @classmethod
+    def validate_match(cls, v):
+        try:
+            re.compile(v)
+        except re.error as e:
+            raise ValueError(f"Invalid regex pattern: {e}")
+        return v
+
+
 class GeneratedVarSchema(BaseModel):
     """One enumerable variable -> a sequence of string values."""
 
@@ -322,6 +346,10 @@ class SpiderSettingsSchema(BaseModel):
     PAGINATED_LISTINGS: Optional[List[PaginatedListingSchema]] = Field(
         default=None,
         description="JS-paginated listings to enumerate via browser clicks at crawl start",
+    )
+    PDF_BUTTONS: Optional[List[PdfButtonSchema]] = Field(
+        default=None,
+        description="Buttons clicked on browser-rendered pages to capture PDF URLs",
     )
     GENERATED_URLS: Optional[List[GeneratedUrlSchema]] = Field(
         default=None,

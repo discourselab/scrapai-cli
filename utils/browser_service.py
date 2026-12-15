@@ -13,7 +13,8 @@ import argparse
 import asyncio
 import json
 import os
-from urllib.parse import urlparse
+from html import escape
+from urllib.parse import urljoin, urlparse
 
 from utils.cf_browser import CloudflareBrowserClient
 from utils.inspector import _capture_screenshot
@@ -105,6 +106,68 @@ def _session_file(req):
     return str(p) if p.exists() else None
 
 
+# Replaces window.open with a recorder returning a dummy window, so a PDF
+# button's onClick hands over its URL without anything being opened.
+_OPEN_RECORDER = (
+    "() => { window.__opened = []; window.open = (u) => "
+    "{ window.__opened.push(String(u)); "
+    "return { closed: false, focus() {}, close() {} }; }; }"
+)
+_MAX_PDF_BUTTONS = 5
+
+
+async def _pdf_button_urls(page, selector, timeout):
+    """Click each enabled ``selector`` match (at most 5) once on the loaded page
+    and return the absolute http(s) URLs its window.open calls asked for.
+    Main-frame navigations are aborted meanwhile; nothing is downloaded."""
+    buttons = page.locator(selector)
+    await buttons.first.wait_for(state="attached", timeout=timeout * 1000)
+    await page.evaluate(_OPEN_RECORDER)
+
+    async def _no_navigation(route):
+        req = route.request
+        if req.is_navigation_request() and req.frame == page.main_frame:
+            await route.abort()
+        else:
+            await route.continue_()
+
+    await page.route("**/*", _no_navigation)
+    clicked = 0
+    try:
+        # Pinned before any click: a click may change which elements match
+        # (e.g. icon swapped for a spinner), which shifts nth-based locators.
+        for button in (await buttons.element_handles())[:_MAX_PDF_BUTTONS]:
+            try:
+                if not await button.is_disabled():
+                    await button.click(timeout=5000)
+                    clicked += 1
+            except Exception:
+                continue
+        if clicked:
+            try:
+                await page.wait_for_function(
+                    f"window.__opened.length >= {clicked}", timeout=5000
+                )
+            except Exception:
+                pass
+    finally:
+        await page.unroute("**/*", _no_navigation)
+    urls = []
+    for u in await page.evaluate("window.__opened"):
+        u = urljoin(page.url, u)
+        if urlparse(u).scheme in ("http", "https") and u not in urls:
+            urls.append(u)
+    return urls
+
+
+def _with_pdf_links(html, urls):
+    """Add ``urls`` to the page as <link rel="scrapai-pdf" data-url>, which
+    `_pdf_links` records as PDF links and no link extractor reads."""
+    tags = "".join(f'<link rel="scrapai-pdf" data-url="{escape(u)}">' for u in urls)
+    i = html.lower().rfind("</body>")
+    return html[:i] + tags + html[i:] if i >= 0 else html + tags
+
+
 async def handle_request(pool, req, stop):
     """Route one request to a lane and return the response dict.
 
@@ -142,6 +205,15 @@ async def handle_request(pool, req, stop):
             )
             if not html:
                 return {"ok": False, "error": "verify failed"}
+            if req.get("pdf_button"):
+                try:
+                    urls = await _pdf_button_urls(
+                        lane.page, req["pdf_button"], req.get("wait_timeout", 10)
+                    )
+                except Exception:
+                    urls = []  # no button, or a failed click: keep the page
+                print(f"[browser-service] PDF button URLs: {len(urls)}")
+                html = _with_pdf_links(html, urls)
             cookies = await _lane_cookies(lane, req["url"])
             user_agent = await _lane_user_agent(lane)
         return {
