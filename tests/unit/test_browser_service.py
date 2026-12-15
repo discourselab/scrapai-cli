@@ -224,3 +224,39 @@ async def test_cf_browser_fetch_applies_wait_selector_on_first_request(monkeypat
         ".app"
     ], "wait_for_selector was not called on the first (cf_verified=False) fetch"
     assert "hydrated" in html
+
+
+async def test_cf_verify_returns_status_and_final_url():
+    class P(FakePool):
+        async def acquire(self, domain, session_file=None):
+            lane = FakeLaneWithCookies()
+            lane.last_status, lane.last_url = 404, "https://f.example/en/x"
+            return lane
+
+    resp = await handle_request(
+        P(), {"action": "cf_verify", "url": "https://f.example/x"}, asyncio.Event()
+    )
+    assert resp["status"] == 404
+    assert resp["url"] == "https://f.example/en/x"
+
+
+async def test_cf_verify_status_is_read_before_cookie_await():
+    """Another action may fetch on the same lane while the cookies are read."""
+
+    class P(FakePool):
+        async def acquire(self, domain, session_file=None):
+            lane = FakeLaneWithCookies()
+            lane.last_status, lane.last_url = 404, "https://f.example/en/x"
+            cookies = lane.context.cookies
+
+            async def racing_cookies(url=None):
+                lane.last_status, lane.last_url = 200, "https://f.example/other"
+                return await cookies(url)
+
+            lane.context.cookies = racing_cookies
+            return lane
+
+    resp = await handle_request(
+        P(), {"action": "cf_verify", "url": "https://f.example/x"}, asyncio.Event()
+    )
+    assert (resp["status"], resp["url"]) == (404, "https://f.example/en/x")

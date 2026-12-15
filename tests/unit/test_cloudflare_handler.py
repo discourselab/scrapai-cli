@@ -491,3 +491,125 @@ class TestUnreachableServiceIsRetryable:
             await handler._reverify(
                 "retryable_key", "https://example.com/a", spider, None
             )
+
+
+class TestRealStatusAndFinalUrl:
+    """Browser and hybrid fetches keep the site's status and the URL the fetch
+    ended on (docs/requests/43), instead of a 200 under the request URL."""
+
+    def _spider(self):
+        s = Mock()
+        s.name = "s"
+        s.custom_settings = {}
+        return s
+
+    def _make(self, req_url, html, status=200, final=None):
+        from handlers.cloudflare_handler import _make_response, _page
+
+        return _make_response(
+            req_url, _page(html, status, final or req_url), Request(req_url)
+        )
+
+    @pytest.mark.unit
+    async def test_browser_404_keeps_its_status(self, monkeypatch):
+        from handlers.cloudflare_handler import _make_response
+        from utils import browser_client
+
+        reply = {
+            "ok": True,
+            "html": "<html>404 Page not found</html>",
+            "cookies": {},
+            "user_agent": "UA",
+            "status": 404,
+            "url": "https://site01.example/en/x",
+        }
+        monkeypatch.setattr(browser_client, "request", lambda *a, **k: reply)
+        handler = CloudflareDownloadHandler({})
+        url = "https://site01.example/en/x"
+        html, _, _ = await handler._verify_via_service(url, self._spider())
+        resp = _make_response(url, html, Request(url))
+        assert resp.status == 404
+        assert resp.url == url
+
+    @pytest.mark.unit
+    async def test_old_service_reply_defaults_to_200(self, monkeypatch):
+        from handlers.cloudflare_handler import _make_response
+        from utils import browser_client
+
+        reply = {"ok": True, "html": "<html>ok</html>", "cookies": {}, "user_agent": ""}
+        monkeypatch.setattr(browser_client, "request", lambda *a, **k: reply)
+        handler = CloudflareDownloadHandler({})
+        url = "https://site01.example/a"
+        html, _, _ = await handler._verify_via_service(url, self._spider())
+        resp = _make_response(url, html, Request(url))
+        assert (resp.status, resp.url) == (200, url)
+
+    @pytest.mark.unit
+    async def test_http_leg_keeps_status_and_final_url(self, monkeypatch):
+        import curl_cffi.requests as curl_requests
+        from core import proxy as proxy_cfg
+
+        fake = Mock(status_code=429, text="<html>checkpoint</html>")
+        fake.url = "https://site01.example/b"
+        monkeypatch.setattr(curl_requests, "get", lambda *a, **k: fake)
+        monkeypatch.setattr(proxy_cfg, "residential_url", lambda: None)
+        monkeypatch.setattr(proxy_cfg, "datacenter_url", lambda: None)
+        handler = CloudflareDownloadHandler({})
+        html = await handler._fetch_with_http(
+            "https://site01.example/a", {"cookies": {}, "user_agent": "UA"}
+        )
+        assert (html.status, html.url) == (429, "https://site01.example/b")
+
+    @pytest.mark.unit
+    def test_redirect_off_site_becomes_302(self):
+        resp = self._make(
+            "https://site01.example/p?share=x",
+            "<html>login</html>",
+            final="https://social.example/login",
+        )
+        assert resp.status == 302
+        assert resp.headers["Location"] == b"https://social.example/login"
+        assert resp.url == "https://site01.example/p?share=x"
+
+    @pytest.mark.unit
+    def test_fragment_only_is_not_a_redirect(self):
+        resp = self._make(
+            "https://site01.example/p", "<html/>", final="https://site01.example/p#top"
+        )
+        assert resp.status == 200
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "final",
+        [
+            "https://site01.example/pub/1?bm-verify=AAQ",
+            "https://site01.example/pub/1?__cf_chl_rt_tk=abc",
+            "https://site01.example/pub/1?__cf_chl_tk=abc#x",
+        ],
+    )
+    def test_challenge_token_url_is_not_a_redirect(self, final):
+        resp = self._make("https://site01.example/pub/1", "<html/>", final=final)
+        assert resp.status == 200
+        assert resp.url == "https://site01.example/pub/1"
+
+    @pytest.mark.unit
+    def test_redirect_target_drops_challenge_token(self):
+        resp = self._make(
+            "https://site01.example/old",
+            "<html/>",
+            final="https://site01.example/new?a=1&bm-verify=AAQ",
+        )
+        assert resp.status == 302
+        assert resp.headers["Location"] == b"https://site01.example/new?a=1"
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "req_url, final",
+        [
+            ("https://site01.example", "https://site01.example/"),
+            ("https://site01.example?p=1", "https://site01.example/?p=1"),
+        ],
+    )
+    def test_same_fingerprint_is_not_a_redirect(self, req_url, final):
+        resp = self._make(req_url, "<html/>", final=final)
+        assert resp.status == 200

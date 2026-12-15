@@ -142,6 +142,9 @@ async def handle_request(pool, req, stop):
             )
             if not html:
                 return {"ok": False, "error": "verify failed"}
+            # Read before the next await: another action may reuse the lane.
+            status = getattr(lane, "last_status", 200)
+            final_url = getattr(lane, "last_url", None) or req["url"]
             cookies = await _lane_cookies(lane, req["url"])
             user_agent = await _lane_user_agent(lane)
         return {
@@ -149,6 +152,8 @@ async def handle_request(pool, req, stop):
             "html": html,
             "cookies": cookies,
             "user_agent": user_agent,
+            "status": status,
+            "url": final_url,
         }
 
     if action == "screenshot":

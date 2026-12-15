@@ -23,12 +23,38 @@ import logging
 import threading
 import time
 from typing import Dict, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
-from scrapy.http import HtmlResponse, Request, XmlResponse
+from scrapy.http import HtmlResponse, Request, Response, XmlResponse
 from twisted.internet import threads
+from w3lib.url import canonicalize_url
 
 logger = logging.getLogger(__name__)
+
+
+class _Page(str):
+    """Fetched HTML that also carries the real HTTP status and the URL the
+    fetch ended on (after redirects), for _make_response."""
+
+    status = 200
+    url = None
+
+
+def _page(html: str, status, url) -> _Page:
+    page = _Page(html)
+    page.status, page.url = status or 200, url
+    return page
+
+
+# Query keys a challenge adds to the URL it lands on (Cloudflare, Akamai).
+_TOKEN_KEYS = ("__cf_chl_", "bm-verify")
+
+
+def _strip_tokens(url: str) -> str:
+    """The URL without its fragment and without challenge-token query keys."""
+    parts = urlsplit(url)
+    kept = [q for q in parts.query.split("&") if not q.startswith(_TOKEN_KEYS)]
+    return urlunsplit(parts._replace(query="&".join(kept), fragment=""))
 
 
 def _make_response(url: str, body: str, request):
@@ -37,11 +63,26 @@ def _make_response(url: str, body: str, request):
     Scrapy's SitemapSpider only treats responses as sitemaps when they're
     XmlResponse instances (or url.endswith('.xml')) — paginated sitemap URLs
     like `sitemap.xml?page=1` fail the URL check, so we route by pattern here.
+
+    The response carries the page's real status. When the fetch ended on
+    another URL (ignoring challenge tokens), it is a 302 to that URL, so
+    Scrapy's redirect, offsite and duplicate handling apply (docs/requests/43).
     """
+    final = _strip_tokens(getattr(body, "url", None) or url)
+    if canonicalize_url(final) != canonicalize_url(_strip_tokens(url)):
+        return Response(
+            url=url, status=302, headers={"Location": final}, request=request
+        )
     u = url.lower().split("?", 1)[0]
     is_xml = u.endswith(".xml") or "/sitemap" in u
     cls = XmlResponse if is_xml else HtmlResponse
-    return cls(url=url, body=body.encode("utf-8"), encoding="utf-8", request=request)
+    return cls(
+        url=url,
+        status=getattr(body, "status", 200),
+        body=body.encode("utf-8"),
+        encoding="utf-8",
+        request=request,
+    )
 
 
 def _start_event_loop(loop):
@@ -410,7 +451,8 @@ class CloudflareDownloadHandler:
             return None  # couldn't reach or start the service -> local fallback
         if not resp.get("ok"):
             raise Exception(f"Browser service failed to verify CF for {url}")
-        return resp["html"], resp["cookies"], resp["user_agent"]
+        html = _page(resp["html"], resp.get("status"), resp.get("url"))
+        return html, resp["cookies"], resp["user_agent"]
 
     async def _fetch_with_http(self, url: str, cached: Dict) -> Optional[str]:
         """Fetch URL with HTTP + cached cookies using curl_cffi for TLS stealth."""
@@ -445,7 +487,7 @@ class CloudflareDownloadHandler:
             logger.debug(
                 f"HTTP fetch (curl_cffi): {url} -> {response.status_code} ({len(response.text)} bytes)"
             )
-            return response.text
+            return _page(response.text, response.status_code, str(response.url))
         except Exception as e:
             logger.error(f"HTTP fetch failed for {url}: {e}")
             return None
