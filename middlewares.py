@@ -10,6 +10,8 @@ from scrapy_deltafetch import DeltaFetch
 from dotenv import load_dotenv
 from urllib.parse import urlparse
 
+from tldextract import TLDExtract
+
 from core import proxy
 
 load_dotenv()
@@ -246,6 +248,30 @@ class SmartProxyMiddleware:
             and not self.expert_message_shown
         ):
             self._show_expert_message()
+
+
+# Bundled public suffix list only: no download, no cache written to disk.
+_registered_domain = TLDExtract(
+    suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True
+)
+
+
+class SiteSlotMiddleware:
+    """One download slot per registered domain, not per hostname.
+
+    Scrapy spaces DOWNLOAD_DELAY per slot, keyed by hostname, so requests to
+    www.example.org and docs.example.org went out back to back. A slot set
+    elsewhere (request meta "download_slot") is kept. See docs/requests/42.
+    """
+
+    def process_request(self, request):
+        meta = request.meta
+        # Redirects copy meta: recompute a slot we set, keep anyone else's.
+        if meta.get("download_slot", meta.get("_site_slot")) != meta.get("_site_slot"):
+            return
+        host = urlparse(request.url).hostname or ""
+        site = _registered_domain(host).top_domain_under_public_suffix
+        meta["download_slot"] = meta["_site_slot"] = site or host
 
 
 class AsyncDeltaFetch(DeltaFetch):

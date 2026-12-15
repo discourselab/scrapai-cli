@@ -41,6 +41,9 @@ ITEM_PIPELINES = {
 # Enable smart proxy middleware (only uses proxy on 403/429 errors)
 DOWNLOADER_MIDDLEWARES = {
     "middlewares.SmartProxyMiddleware": 350,
+    # One download slot per site (docs/requests/42). Last before the
+    # downloader, so a slot set by anything earlier is kept.
+    "middlewares.SiteSlotMiddleware": 990,
 }
 
 # Spider middlewares
