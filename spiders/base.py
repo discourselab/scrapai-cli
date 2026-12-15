@@ -1110,4 +1110,9 @@ class BaseDBSpiderMixin:
             # Increment counter
             self._items_scraped += 1
 
+            # Same PDF rows as parse_article (docs/requests/45).
+            if self._pdf_mode() == "links_only":
+                for purl in _pdf_links(response):
+                    yield self._url_only_pdf_item(purl, response, "custom_callback")
+
         return standard_callback

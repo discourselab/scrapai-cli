@@ -210,7 +210,7 @@ Controls what happens when the crawl encounters a `.pdf` link. Default is `links
 ```json
 { "PDF_MODE": "links_only" }
 ```
-`links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, empty content, `metadata_json.content_type = "pdf"`) without downloading the file.
+`links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, empty content, `metadata_json.content_type = "pdf"`) without downloading the file. This applies to pages parsed by `parse_article` and by selector-only `callbacks` alike.
 
 ```json
 { "PDF_MODE": "extract" }
