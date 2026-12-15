@@ -95,6 +95,8 @@ Sitemap mode is **not** on this list — `"USE_SITEMAP": true` works in a `secti
 }
 ```
 
+`DOWNLOAD_DELAY` is a floor for the whole site: requests to all subdomains of one registered domain share one download slot, `AUTOTHROTTLE_MAX_DELAY` is raised to `DOWNLOAD_DELAY` when it is lower, and `PAGINATED_LISTINGS` waits at least `DOWNLOAD_DELAY` between clicks.
+
 ## Legacy format (rules + callbacks + FIELDS)
 
 The format below is still fully supported — it is exactly what `sections` compiles to. Prefer `sections` for new spiders (above); reach for the legacy format directly only for the deferred cases (`iterate`, `ajax_nested_list`, `PAGINATED_LISTINGS`) or when editing existing legacy spiders.
@@ -247,6 +249,6 @@ Controls what happens when the crawl encounters a `.pdf` link. Default is `links
 - `next_selector` — CSS for the Next button (click target)
 - `wait_selector` — optional; waited for after each click before collecting
 - `max_pages` — safety cap (default 100)
-- `click_delay` — seconds after each click before reading URLs (default 1.5)
+- `click_delay` — seconds after each click before reading URLs (default 1.5; never less than `DOWNLOAD_DELAY`)
 
 **When to use:** listing pages with hash/JS pagination (`href="#"`) and no URL-based fallback. For sites that support `?paged=N` or expose `<link rel="next">`, use the standard `tags` rule instead — lighter and faster than spinning up a browser.

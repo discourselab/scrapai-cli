@@ -230,7 +230,10 @@ class DatabaseSpider(BaseDBSpiderMixin, CrawlSpider):
                 next_selector=cfg["next_selector"],
                 wait_selector=cfg.get("wait_selector"),
                 max_pages=cfg.get("max_pages", 100),
-                click_delay=cfg.get("click_delay", 1.5),
+                click_delay=max(
+                    cfg.get("click_delay", 1.5),
+                    self.settings.getfloat("DOWNLOAD_DELAY"),
+                ),
             )
             try:
                 async for url in paginator.stream():

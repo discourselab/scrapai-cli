@@ -189,6 +189,12 @@ class BaseDBSpiderMixin:
                     priority="spider",
                 )
 
+        # AutoThrottle caps the delay at AUTOTHROTTLE_MAX_DELAY; never let the
+        # cap pull the delay below DOWNLOAD_DELAY (the robots Crawl-delay floor).
+        delay = crawler.settings.getfloat("DOWNLOAD_DELAY")
+        if delay > crawler.settings.getfloat("AUTOTHROTTLE_MAX_DELAY"):
+            crawler.settings.set("AUTOTHROTTLE_MAX_DELAY", delay, priority="spider")
+
         spider._item_limit = crawler.settings.getint("CLOSESPIDER_ITEMCOUNT", 0)
         if spider._item_limit:
             logger.info(f"Item limit set to {spider._item_limit}")
