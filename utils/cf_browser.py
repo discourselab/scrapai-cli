@@ -16,6 +16,26 @@ from cloakbrowser import launch_async
 
 logger = logging.getLogger(__name__)
 
+# Page titles a challenge shows while it is still running.
+CHALLENGE_TITLES = (
+    "just a moment",
+    "attention required",
+    "please wait",
+    "one more step",
+    "checking your browser",
+    "enable javascript and cookies",
+    "bir dakika",  # Turkish
+    "しばらくお待ち",  # Japanese
+    "un moment",  # French
+    "einen moment",  # German
+    "un momento",  # Spanish/Italian
+)
+
+
+def is_challenge_title(title: str) -> bool:
+    """True when ``title`` is a challenge page's title."""
+    return any(p in title.lower() for p in CHALLENGE_TITLES)
+
 
 def random_delay(min_sec: float, max_sec: float) -> float:
     """Generate random delay to mimic human timing variance."""
@@ -213,22 +233,7 @@ class CloudflareBrowserClient:
                     # Check page content size — CF challenge pages are ~30KB
                     # with very little actual text content
                     html_check = await self.page.content()
-                    cf_blocked = any(
-                        p in title.lower()
-                        for p in [
-                            "just a moment",
-                            "attention required",
-                            "please wait",
-                            "one more step",
-                            "checking your browser",
-                            "enable javascript and cookies",
-                            "bir dakika",  # Turkish
-                            "しばらくお待ち",  # Japanese
-                            "un moment",  # French
-                            "einen moment",  # German
-                            "un momento",  # Spanish/Italian
-                        ]
-                    )
+                    cf_blocked = is_challenge_title(title)
                     # Also detect CF by checking for turnstile in page content
                     if not cf_blocked and "challenges.cloudflare.com" in html_check:
                         if len(html_check) < 35000:

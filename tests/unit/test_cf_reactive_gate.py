@@ -78,7 +78,7 @@ def _patch_io(handler, verified_hosts):
             return f"<html>content for {url}</html>"
         return "<title>Just a moment...</title>"  # _is_blocked() matches this
 
-    async def fake_service(url, spider):
+    async def fake_service(url, spider, reverify=False):
         verified_hosts.add(urlparse(url).hostname)
         await asyncio.sleep(0.01)  # simulate browser work so requests overlap
         return "<html>verified</html>", {"cf_clearance": "x"}, "UA"

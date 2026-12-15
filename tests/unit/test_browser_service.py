@@ -224,3 +224,80 @@ async def test_cf_browser_fetch_applies_wait_selector_on_first_request(monkeypat
         ".app"
     ], "wait_for_selector was not called on the first (cf_verified=False) fetch"
     assert "hydrated" in html
+
+
+class FakeReverifyLane(FakeLaneWithCookies):
+    """Records calls. ``titles`` are the page titles after each fetch."""
+
+    def __init__(self, titles=("Article",), verified=True, solves=True):
+        super().__init__()
+        self.cf_verified = verified
+        self.solves = solves
+        self.titles = list(titles)
+        self.calls = []
+
+        async def title():
+            return self.titles[0]
+
+        self.page.title = title
+
+    async def verify_cloudflare(self, url):
+        self.calls.append("verify")
+        return self.solves
+
+    async def fetch(self, url, wait_selector=None, wait_timeout=10):
+        if self.calls:
+            self.titles.pop(0)
+        self.calls.append("fetch")
+        self.cf_verified = True  # an unverified lane verifies inside fetch()
+        return await super().fetch(url)
+
+
+async def _reverify(lane):
+    class P(FakePool):
+        async def acquire(self, domain, session_file=None):
+            return lane
+
+    req = {"action": "cf_verify", "url": "https://e.com/x", "reverify": True}
+    return await handle_request(P(), req, asyncio.Event())
+
+
+async def test_reverify_on_valid_lane_costs_one_fetch():
+    lane = FakeReverifyLane()
+    assert (await _reverify(lane))["ok"] is True
+    assert lane.calls == ["fetch"]
+
+
+async def test_reverify_on_unverified_lane_goes_through_fetch():
+    """fetch() verifies (with its proxy escalation); no extra solve."""
+    lane = FakeReverifyLane(verified=False)
+    assert (await _reverify(lane))["ok"] is True
+    assert lane.calls == ["fetch"]
+
+
+async def test_reverify_resolves_a_challenged_lane_then_fetches():
+    lane = FakeReverifyLane(titles=["Just a moment...", "Article"])
+    assert (await _reverify(lane))["ok"] is True
+    assert lane.calls == ["fetch", "verify", "fetch"]
+
+
+async def test_reverify_failure_fails_only_this_request():
+    lane = FakeReverifyLane(titles=["Just a moment..."], solves=False)
+    resp = await _reverify(lane)
+    assert resp["ok"] is False
+    # Never escalated (no fetch after the failed solve); the lane stays
+    # verified for the other crawls on this domain.
+    assert lane.calls == ["fetch", "verify"]
+    assert lane.cf_verified is True
+
+
+async def test_challenge_without_reverify_is_not_resolved():
+    lane = FakeReverifyLane(titles=["Just a moment..."])
+    req = {"action": "cf_verify", "url": "https://e.com/x"}
+
+    class P(FakePool):
+        async def acquire(self, domain, session_file=None):
+            return lane
+
+    await handle_request(P(), req, asyncio.Event())
+    assert lane.calls == ["fetch"]
