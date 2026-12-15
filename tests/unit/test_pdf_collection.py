@@ -234,6 +234,50 @@ def test_pdf_links_dedupes_a_pdf_both_linked_and_in_a_flipbook():
     assert _pdf_links(resp) == ["https://example.org/book.pdf"]
 
 
+def test_pdf_links_reads_pdf_urls_in_next_rsc_payload():
+    """Several escaped URLs in one RSC push; non-PDF URLs ignored."""
+    html = (
+        '<script>self.__next_f.push([1,"5:[{\\"url\\":'
+        '\\"https://cdn.example.org/a_1f.pdf?v=1\\u0026t=2\\"},{\\"url\\":'
+        '\\"https://cdn.example.org/b_2e.pdf\\"},{\\"img\\":'
+        '\\"https://cdn.example.org/c.jpg\\"}]"])</script>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == [
+        "https://cdn.example.org/a_1f.pdf?v=1&t=2",
+        "https://cdn.example.org/b_2e.pdf",
+    ]
+
+
+def test_pdf_links_reads_pdf_urls_in_json_data_script():
+    html = (
+        '<script type="Application/JSON" id="data">'
+        '{"file":"https:\\/\\/example.org\\/r.pdf",'
+        '"doc":"https:\\u002f\\u002fexample.org\\u002Fs\\u00e9.pdf"}</script>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == [
+        "https://example.org/r.pdf",
+        "https://example.org/sé.pdf",
+    ]
+
+
+def test_pdf_links_dedupes_a_pdf_both_linked_and_in_page_data():
+    html = (
+        '<a href="https://example.org/r.pdf">PDF</a>'
+        '<script type="application/json">'
+        '{"file":"https://example.org/r.pdf"}</script>'
+    )
+    resp = HtmlResponse(
+        url="https://example.org/", body=html.encode(), encoding="utf-8"
+    )
+    assert _pdf_links(resp) == ["https://example.org/r.pdf"]
+
+
 def test_pdf_links_empty_on_non_html_response():
     assert _pdf_links(Response(url="https://x.com/doc.pdf")) == []
 

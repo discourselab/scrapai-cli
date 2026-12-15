@@ -212,7 +212,7 @@ Controls what happens when the crawl encounters a `.pdf` link. Default is `links
 ```
 `links_only` (default) records each linked PDF URL as a URL-only item (title from the filename, empty content, `metadata_json.content_type = "pdf"`) without downloading the file.
 
-A page's PDF URLs are read from `<a href>`, `<option value>` (share/download modals whose submit button is JavaScript), `<iframe src>` (embedded viewers), `data-downloadurl` (download buttons whose href is `#`), `data-msa-file-url` (imweb post attachments, resolved against imweb's upload CDN) and DearFlip flipbooks (the `source` attribute, or the `"source"` in the plugin's `option_df_` settings script; no other script is read). Only values recognised as PDF links are taken, so ordinary dropdown values (language codes, years, sort keys) and non-PDF embeds are ignored. Nothing here is per-spider configurable.
+A page's PDF URLs are read from `<a href>`, `<option value>` (share/download modals whose submit button is JavaScript), `<iframe src>` (embedded viewers), `data-downloadurl` (download buttons whose href is `#`), `data-msa-file-url` (imweb post attachments, resolved against imweb's upload CDN), DearFlip flipbooks (the `source` attribute, or the `"source"` in the plugin's `option_df_` settings script) and absolute URLs in embedded page data (`<script type=…json>` and Next.js `self.__next_f` scripts). No other script is read. Only values recognised as PDF links are taken, so ordinary dropdown values (language codes, years, sort keys) and non-PDF embeds are ignored. Nothing here is per-spider configurable.
 
 ```json
 { "PDF_MODE": "extract" }

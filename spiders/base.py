@@ -114,6 +114,10 @@ _DEARFLIP_SOURCE = re.compile(r'"source"\s*:\s*("(?:[^"\\]|\\.)*")')
 # imweb post attachments (`href="#"`) name the file in `data-msa-file-url`,
 # a path relative to imweb's upload CDN.
 _IMWEB_UPLOAD = "https://cdn.imweb.me/upload/"
+# Embedded page data (Next.js RSC `self.__next_f.push(...)`, `<script
+# type=...json>`) can hold a document URL as a JSON string and nowhere else.
+_DATA_URL = re.compile(r"https?://[^\s\"'<>\\]+")
+_JSON_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\/")
 
 
 def _dearflip_sources(response):
@@ -130,11 +134,25 @@ def _dearflip_sources(response):
     return out
 
 
+def _page_data_urls(response):
+    """Absolute URLs in RSC and JSON data scripts, no other script."""
+    out = []
+    for sel in response.css("script"):
+        script = sel.xpath("string()").get()
+        if "json" in sel.attrib.get("type", "").lower() or "self.__next_f" in script:
+            script = _JSON_ESCAPE.sub(
+                lambda m: chr(int(m[1], 16)) if m[1] else "/", script
+            )
+            out += _DATA_URL.findall(script)
+    return out
+
+
 def _pdf_links(response):
     """Absolute PDF URLs linked on an HTML page. [] for non-HTML responses."""
     try:
         hrefs = response.css(_PDF_URL_SOURCES).getall()
         hrefs += _dearflip_sources(response)
+        hrefs += _page_data_urls(response)
         hrefs += [
             urljoin(_IMWEB_UPLOAD, v)
             for v in response.css(
