@@ -64,6 +64,8 @@ Before writing, check each flag against these rules; rewrite it if it fails any.
 - Writing audit notes and sitemap-skip entries where the evidence is clear, following "Writing the audit records".
 - Post-checks of every finished crawl, then closing the spider.
 
+**The overview table.** When the user asks for an overview, give one table and keep it minimal: less is read, more is not. Columns: state | count | spiders. States, in this order, each spider counted once: closed · crawling · queued (with start time) · post-check · agent working · waiting on a time (with the time) · waiting on the user · framework hold. Name spiders only while a state holds 5 or fewer, with a few words only where the state alone doesn't explain it; never under closed. Above 5, group the state by reason with a count each, e.g. waiting on the user: scope can't be settled (5) · alternatives need weighing (2); for waiting on a time, give the earliest time. The counts add up to the project total in `review_log.md`. Below the table, one line each only for what needs the user; no other prose.
+
 **The cost rule for crawls.** Estimate the crawl as pages it will fetch × the effective delay (the larger of Crawl-delay and `DOWNLOAD_DELAY`), plus browser time; for a top-up, count only the gap. Then weigh it against the gain:
 - A crawl that is the only way to get a substantial part of the site (most of it was never crawled, or its stored data is faulty across many pages) runs without asking, up to 48 hours.
 - A small gap (say 4 missing pages out of 1,000) takes a cheaper route first: a top-up of just the gap, or the partial reset in `spider-review.md` step 12. If only a long crawl can close a small gap, it goes to the user with the numbers.
