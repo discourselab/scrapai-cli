@@ -13,11 +13,12 @@ day, the row count, the crawl files whose rows fall in it, the
 `./scrapai dedupe ... --latest-only --file ...` command for those files and
 the robots/llms snapshot to keep: the one dated closest to the session's last
 day, preferring one dated within the session's window (first day - N .. last
-day). Every other snapshot is listed as "can go". A crawl file whose rows fall
-in more than one session is flagged next to each session it touches, and
-those sessions get no dedupe command: it cannot be split by name. Rows with no
-usable date are counted and flagged per file. A session with no snapshot in
-its window says so and names the nearest one.
+day + 1, never overlapping a neighbour). Every other snapshot is listed as
+"can go". A crawl file whose rows fall in more than one session is flagged
+next to each session it touches, and those sessions get no dedupe command: it
+cannot be split by name. Rows with no usable date are counted and flagged per
+file. A session with no snapshot in its window says so and names the nearest
+one.
 Nothing is written, renamed or deleted.
 """
 
@@ -77,17 +78,24 @@ def day_counts(path):
     return days, undated
 
 
-def pick_snapshot(snaps, first, last, gap):
-    """(name, in_window): closest to `last`, preferring the session window."""
+def pick_snapshot(snaps, lo, hi, last):
+    """(name, in_window): latest in [lo, last], else in (last, hi], else nearest."""
     if not snaps:
         return None, False
-    inside = [
-        s for s in snaps if first.toordinal() - gap <= s[0].toordinal() and s[0] <= last
-    ]
-    if inside:
-        return max(inside)[1], True
+    before = [s for s in snaps if lo <= s[0] <= last]
+    if before:
+        return max(before)[1], True
+    after = [s for s in snaps if last < s[0] <= hi]
+    if after:
+        return min(after)[1], True
     near = min(snaps, key=lambda s: (abs((s[0] - last).days), s[0] > last, s[1]))
     return near[1], False
+
+
+def shift(d, days):
+    """d + days, clamped to date.min .. date.max."""
+    o = d.toordinal() + days
+    return date.fromordinal(min(max(o, 1), date.max.toordinal()))
 
 
 def span_warning(name, sessions):
@@ -151,7 +159,12 @@ def main():
     print(
         f"{crawls}: {sum(total.values())} rows, {len(sessions)} session(s), gap {a.gap_days} days"
     )
+    prev_hi = date.min
     for i, (first, last, days) in enumerate(sessions):
+        # Window: first - N .. last + 1, never overlapping a neighbour's window.
+        lo = max(shift(first, -a.gap_days), shift(prev_hi, 1))
+        nxt = sessions[i + 1][0] if i + 1 < len(sessions) else date.max
+        hi = prev_hi = min(shift(last, 1), shift(nxt, -1))
         names = sorted(
             (n for n, s in file_sessions.items() if i in s),
             key=lambda n: (name_date(n) or date.min, n),
@@ -172,7 +185,7 @@ def main():
                 f"  dedupe: ./scrapai dedupe --project {project} --only {a.spider} --latest-only {args}"
             )
         for kind in ("robots", "llms"):
-            k, own = pick_snapshot(snaps[kind], first, last, a.gap_days)
+            k, own = pick_snapshot(snaps[kind], lo, hi, last)
             keep.add(k)
             if k and not own:
                 print(f"  {kind}: none from this session; nearest: {k}")

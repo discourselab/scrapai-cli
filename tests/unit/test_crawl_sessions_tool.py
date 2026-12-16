@@ -135,3 +135,45 @@ def test_no_rows(tmp_path):
     crawls.mkdir(parents=True)
     (crawls / "crawl_01062026.jsonl").write_text("")
     assert "no rows in 1 crawl file(s)" in _run(tmp_path)
+
+
+def _two_days(tmp_path, d1, d2, snap):
+    crawls = tmp_path / "group" / "batch_1" / "site01" / "crawls"
+    crawls.mkdir(parents=True)
+    for d in (d1, d2):
+        day, month = d.split("-")[2], d.split("-")[1]
+        _write_rows(
+            crawls / f"crawl_{day}{month}2026.jsonl",
+            [{"url": "https://site01.example/a", "scraped_at": f"{d}T10:00:00"}],
+        )
+    (crawls / snap).write_text("User-agent: *\n")
+
+
+def test_snapshot_day_after_last_day_is_own(tmp_path):
+    _two_days(tmp_path, "2026-06-01", "2026-06-03", "robots_02062026.txt")
+    for gap in ("0", "1"):
+        out = _run(tmp_path, "--gap-days", gap)
+        s1, s2 = out.split("session 1:")[1].split("session 2:")
+        assert "keep robots: robots_02062026.txt" in s1
+        assert "robots: none from this session; nearest: robots_02062026.txt" in s2
+
+
+def test_day_after_is_next_sessions_first_day(tmp_path):
+    _two_days(tmp_path, "2026-06-01", "2026-06-02", "robots_02062026.txt")
+    s1, s2 = (
+        _run(tmp_path, "--gap-days", "0").split("session 1:")[1].split("session 2:")
+    )
+    assert "robots: none from this session; nearest: robots_02062026.txt" in s1
+    assert "keep robots: robots_02062026.txt" in s2
+
+
+def test_extreme_dates_do_not_overflow(tmp_path):
+    crawls = _fixture(tmp_path)
+    assert "1 session(s), gap 1000000 days" in _run(tmp_path, "--gap-days", "1000000")
+    _write_rows(
+        crawls / "crawl_early.jsonl",
+        [{"url": "https://site01.example/c", "scraped_at": "0001-01-01T00:00:00"}],
+    )
+    out = _run(tmp_path)
+    assert "session 1: 0001-01-01 .. 0001-01-01, 1 rows" in out
+    assert "3 session(s)" in out
