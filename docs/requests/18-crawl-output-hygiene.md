@@ -52,7 +52,7 @@ documented cause of the audit's duplicate-rows table, e.g. `site13_org`
   shouldn't *skip* anything: a re-test after a production crawl must still
   fetch its 5 items.) Production behaviour unchanged.
 - **B:** `--reset-deltafetch` supersedes **today's file only** — renamed
-  `crawl_DDMMYYYY.jsonl.superseded` (dedupe's reversible pattern; every
+  `crawl_DDMMYYYY.jsonl.superseded-<UTC timestamp>` (`-2`, `-3`, … on a clash, so a second same-day reset never overwrites the first backup; every
   quality lens globs `*.jsonl`, so it drops out automatically) before the
   re-crawl starts. **Older days' files are never touched**: they are the
   version history, and — since a reset re-crawl only fetches what is

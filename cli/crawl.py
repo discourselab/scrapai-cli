@@ -9,7 +9,7 @@ import json
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
-from datetime import datetime
+from datetime import datetime, timezone
 from core.config import DATA_DIR
 
 
@@ -115,7 +115,7 @@ def _latest_crawl_file(project, spider):
 
 
 def _supersede_todays_crawl_file(crawls_dir):
-    """Rename TODAY's crawl_DDMMYYYY.jsonl -> *.jsonl.superseded before a full
+    """Rename TODAY's crawl_DDMMYYYY.jsonl -> *.jsonl.superseded-<UTC stamp> before a full
     re-crawl. A same-day --reset-deltafetch is a repair — without this the new
     run appends a second copy of everything it re-fetches into the same date
     file (docs/requests/18). Older days' files are NEVER touched: a reset on a
@@ -123,13 +123,19 @@ def _supersede_todays_crawl_file(crawls_dir):
     pages), and prior rows may be the only copy of since-removed pages.
     Reversible (rename back to restore); the quality lenses glob *.jsonl, so a
     superseded file drops out of them automatically.
-    A second same-day reset overwrites the first backup — at most one
-    .superseded generation per date."""
+    Never overwrites: a name already taken gets -2, -3, ... appended, so every
+    same-day reset keeps its own backup. Returns the backup path, or None."""
     f = Path(crawls_dir) / f"crawl_{datetime.now().strftime('%d%m%Y')}.jsonl"
-    if f.exists():
-        f.rename(str(f) + ".superseded")
-        return f
-    return None
+    if not f.exists():
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    aside = Path(f"{f}.superseded-{stamp}")
+    n = 1
+    while aside.exists():
+        n += 1
+        aside = Path(f"{f}.superseded-{stamp}-{n}")
+    f.rename(aside)
+    return aside
 
 
 def _build_detached_cmd(
@@ -533,7 +539,7 @@ def _run_spider(
         superseded = _supersede_todays_crawl_file(crawls_dir)
         if superseded:
             click.echo(
-                f"📦 Superseded today's {superseded.name} (→ *.superseded) — "
+                f"📦 Superseded today's crawl file (→ {superseded.name}) — "
                 "the same-day re-crawl replaces it; older files untouched"
             )
 
