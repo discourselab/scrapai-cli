@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from pydantic import ValidationError
+from scrapy.crawler import Crawler
 from scrapy.dupefilters import RFPDupeFilter
 from scrapy.http import HtmlResponse, Request, XmlResponse
 
@@ -63,7 +64,9 @@ def _spider(mock_get_db, on, rules=None, start_urls=(SITEMAP, PAGE)):
     cm = MagicMock()
     cm.__enter__.return_value = db
     mock_get_db.return_value = cm
-    return SitemapDatabaseSpider(spider_name="example_org")
+    return SitemapDatabaseSpider.from_crawler(
+        Crawler(SitemapDatabaseSpider), spider_name="example_org"
+    )
 
 
 async def _fake_parse_article(self, response):
