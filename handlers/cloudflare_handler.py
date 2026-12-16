@@ -506,6 +506,21 @@ class CloudflareDownloadHandler:
 
         is_blocked = any(blocked_indicators)
 
+        if not is_blocked:
+            # Other vendors' challenge pages (docs/requests/47). Imported
+            # here so this module's import block stays as it is.
+            from core.block_signals import (
+                challenge_vendor,
+                refreshes_to_bm_verify,
+            )
+
+            vendor = challenge_vendor(html)
+            # Akamai's page that meta-refreshes to ?bm-verify= is passed on
+            # as before: Scrapy's MetaRefreshMiddleware follows the refresh.
+            is_blocked = vendor is not None and not (
+                vendor == "akamai" and refreshes_to_bm_verify(html)
+            )
+
         if is_blocked:
             logger.debug(f"Detected CF block/challenge in response ({len(html)} bytes)")
 

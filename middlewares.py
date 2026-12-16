@@ -6,11 +6,14 @@ Scrapy middlewares for proxy support and enhanced downloading
 import logging
 import time
 from scrapy import signals, Request
+from scrapy.exceptions import IgnoreRequest
+from scrapy.http import HtmlResponse, TextResponse
 from scrapy_deltafetch import DeltaFetch
 from dotenv import load_dotenv
 from urllib.parse import urlparse
 
 from core import proxy
+from core.block_signals import challenge_vendor
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -274,3 +277,70 @@ class AsyncDeltaFetch(DeltaFetch):
                 if self.stats:
                     self.stats.inc_value("deltafetch/stored", spider=spider)
             yield r
+
+
+class ChallengePageMiddleware:
+    """Drop anti-bot challenge pages that reach the spider (docs/requests/47).
+
+    A challenge page served with a 2xx status (AWS WAF, Akamai, Imperva,
+    Cloudflare, Vercel, ...) would otherwise be stored as an article. Only
+    the strict signatures of `core.block_signals.challenge_vendor` count.
+    Such a response is logged with its URL and vendor, counted as
+    `challenge/<vendor>` in the crawl stats, and dropped.
+
+    Plain HTTP and curl_cffi crawls had no challenge check at all. Under the
+    Cloudflare handler it catches only pages the handler passed on without
+    testing them with `_is_blocked()`: every page it does test is blocked
+    there by a superset of these signatures.
+
+    Sits below SmartProxyMiddleware (350), RetryMiddleware (550) and
+    MetaRefreshMiddleware (580), so it sees only the final response:
+    retries, the proxy escalation and meta refreshes (Akamai's ?bm-verify=
+    page) run first. Non-2xx responses are left to HttpErrorMiddleware;
+    empty and non-HTML bodies, robots/llms files, compliance-file requests
+    and sitemaps pass unchanged (a rejected sitemap stays visible to the
+    audit).
+    """
+
+    _PASS_FILES = ("/robots.txt", "/llms.txt", "/llms-full.txt")
+
+    def __init__(self, crawler):
+        self.crawler = crawler
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls(crawler)
+
+    def process_response(self, request, response):
+        if not 200 <= response.status < 300:
+            return response
+        if not isinstance(response, TextResponse) or not response.body:
+            return response
+        if request.meta.get("compliance_file"):
+            return response
+        url = urlparse(response.url)
+        path = url.path.lower()
+        if (
+            path.endswith(self._PASS_FILES)
+            or path.endswith((".xml", ".xml.gz"))
+            or "sitemap" in path
+            or "sitemap" in url.query.lower()
+        ):
+            return response
+        ctype = response.headers.get(b"Content-Type", b"")
+        ctype = ctype.decode("latin-1").lower()
+        if ctype:
+            is_html = "html" in ctype
+        else:
+            is_html = isinstance(response, HtmlResponse)
+        if not is_html:
+            return response
+        vendor = challenge_vendor(response.text)
+        if vendor is None:
+            return response
+        self.crawler.stats.inc_value(f"challenge/{vendor}")
+        logger.warning(
+            f"[challenge] {response.url}: {vendor} challenge page "
+            f"(HTTP {response.status}), dropped"
+        )
+        raise IgnoreRequest(f"{vendor} challenge page: {response.url}")

@@ -41,6 +41,9 @@ ITEM_PIPELINES = {
 # Enable smart proxy middleware (only uses proxy on 403/429 errors)
 DOWNLOADER_MIDDLEWARES = {
     "middlewares.SmartProxyMiddleware": 350,
+    # Drops challenge pages that reach the spider (docs/requests/47). Below
+    # proxy, retry and meta refresh, so it sees only the final response.
+    "middlewares.ChallengePageMiddleware": 340,
 }
 
 # Spider middlewares
