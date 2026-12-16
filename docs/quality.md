@@ -10,7 +10,7 @@ duplicate rows, some sites forbid reuse. The quality tools answer, per project:
 |---|---|---|
 | `./scrapai audit` | Did we get the whole site? Did extraction work? May we crawl/reuse it? | reports + CSVs + HTML dashboard (read-only for crawl data) |
 | `./scrapai overview` | What did each spider *actually* collect — sections, date span, field coverage, thin items? | report + CSV + HTML dashboard (read-only) |
-| `./scrapai dedupe` | — (the ONE mutating command) | consolidates `crawls/*.jsonl`, originals kept as `*.superseded` |
+| `./scrapai dedupe` | — (the ONE mutating command) | consolidates `crawls/*.jsonl`, originals kept as `*.superseded-<UTC stamp>` |
 
 The split is deliberate: a "show me quality" command must never silently rewrite
 your data. The audit only *surfaces* dupey spiders and the copy-paste `dedupe`
@@ -210,6 +210,7 @@ A `date-null N%` flag alone is informational and does not mark a spider for atte
 ./scrapai dedupe --project news                    # url+content: collapse identical re-scrapes
 ./scrapai dedupe --project news --only acme_org     # one spider
 ./scrapai dedupe --project myproject --latest-only    # newest row per URL (drops old versions)
+./scrapai dedupe --project news --only acme_org --file crawl_01012026.jsonl --file crawl_02012026.jsonl
 ```
 
 Duplicate rows pile up when a crawl is re-run with `--reset-deltafetch` (the
@@ -218,10 +219,9 @@ date-named JSONL appends another full copy). Dedupe consolidates each spider's
 
 - default key = URL + content fingerprint — collapses identical re-scrapes but
   KEEPS genuinely-changed versions of a page (lossless for changed content);
-- `--latest-only` key = URL — keeps only the newest row per URL;
-- every source file is first renamed aside as `*.superseded` (reversible; re-runs
-  overwrite the same shadow, so backups never accumulate); malformed / no-URL rows
-  are always kept.
+- `--latest-only` key = URL (PDF rows: URL + `found_on`, so a PDF linked from several pages keeps one row per page) — keeps the newest row per key by `scraped_at` (a row with it beats one without; `extracted_at` orders only rows lacking it; read order breaks ties). An HTML row with empty content or a challenge title never replaces a non-empty one; those kept-older URLs, and "doubtful" ones (newest content under half the longest version), are listed in `_audit/dedupe/<UTC stamp>.tsv` for review (dedupe does not act on doubtful rows);
+- every source file is first renamed aside as `*.superseded-<UTC stamp>` (reversible; an existing backup is never overwritten); malformed / no-URL rows are always kept;
+- `--file NAME` (repeatable, basename) limits the run to the named crawl files: other files are never read, renamed or written. Two or more named files are always merged into one (the newest named file's name), even with no duplicates; a spider holding only some of the named files is skipped with a message, one holding none is skipped silently.
 
 The fingerprint (and the volatile-field set it ignores) is shared with the audit
 via `core/quality/corpus.py`, so the report's `true dupes` count always equals

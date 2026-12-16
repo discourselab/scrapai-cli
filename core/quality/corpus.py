@@ -61,6 +61,34 @@ def is_pdf_row(rec):
     return isinstance(md, dict) and md.get("content_type") == "pdf"
 
 
+def pdf_found_on(rec):
+    """The page a PDF row was found on: metadata_json.found_on (dict or JSON
+    string), else top-level found_on, else None."""
+    md = rec.get("metadata_json")
+    if isinstance(md, str):
+        try:
+            md = json.loads(md)
+        except json.JSONDecodeError:
+            md = None
+    if isinstance(md, dict) and md.get("found_on"):
+        return md["found_on"]
+    return rec.get("found_on") or None
+
+
+# Exact titles (stripped, casefolded) of bot-challenge interstitials.
+CHALLENGE_TITLES = {
+    "just a moment...",
+    "just a moment",
+    "checking your browser...",
+    "checking your browser before accessing. just a moment...",
+    "attention required! | cloudflare",
+    "verifying connection",
+    "vercel security checkpoint",
+    "nur einen moment…",
+    "nur einen moment...",
+}
+
+
 def url_host(u):
     """Hostname of a URL, lowercased, www-stripped — THE hostname rule every
     quality lens shares (same-org can never mean two different things)."""

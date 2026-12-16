@@ -422,7 +422,7 @@ def _dupes_section(project, rows):
     )
     out.append(
         '<p class="hint"><b>Fix</b> — <code>./scrapai dedupe</code> consolidates each '
-        "spider's <code>crawls/*.jsonl</code> (originals kept as <code>*.superseded</code>, "
+        "spider's <code>crawls/*.jsonl</code> (originals kept as <code>*.superseded-&lt;UTC stamp&gt;</code>, "
         "reversible). Tick the spiders to dedupe and copy the combined command.</p>"
     )
     out.append(

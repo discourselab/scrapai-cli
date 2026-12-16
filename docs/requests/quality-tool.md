@@ -78,6 +78,12 @@ bytes.
 - `crawl_audit.run()` accepts `reset` for compliance snapshots; report text points
   at the `./scrapai audit` flags.
 
+## Dedupe fixes
+
+- **Broken:** each run renamed sources to `*.superseded` with `os.replace`, destroying an older backup of the same name; `--latest-only` kept the last row read rather than the newest, collapsed a PDF linked from several pages into one row (dropping its other `found_on` links), and let an empty or challenge-page re-scrape replace good content.
+- **Change:** sources go aside as `*.superseded-<UTC stamp>` (counter suffix on collision, never overwritten). `--latest-only` keeps the newest row per key by one per-row sort key: a row with `scraped_at` beats one without, `extracted_at` orders only rows lacking it, read order breaks ties (order-independent); PDF rows key on URL + `found_on`. An HTML row with empty content or an exact challenge title (`corpus.CHALLENGE_TITLES`) never replaces a non-empty one. Kept-older and doubtful URLs (kept content under half the longest version) go to `_audit/dedupe/<UTC stamp>.tsv` and the `run()` summary; dedupe never acts on doubtful rows. Default mode is unchanged. New `--file NAME` (repeatable) restricts a run to the named crawl files, never touching the others, and always merges 2+ named files into one; a spider missing any named file is skipped with a message.
+- **Verification:** `tests/unit/test_quality_dedupe.py`; an offline run on a copy of a real spider's crawl files.
+
 ## Known, deliberate inconsistencies (documented, not bugs)
 
 - `compliance_summary` (the audit MD's inline compliance cells) reuses

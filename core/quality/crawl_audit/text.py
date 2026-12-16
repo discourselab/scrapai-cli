@@ -242,7 +242,7 @@ DUPES_CAUSE = (
 
 DEDUPE_FIX = (
     "**Fix — `./scrapai dedupe`** consolidates each spider's "
-    "`crawls/*.jsonl` into one file (originals kept as `*.superseded`, so "
+    "`crawls/*.jsonl` into one file (originals kept as `*.superseded-<UTC stamp>`, so "
     "it's reversible). It writes immediately. The default dedupes on "
     "**URL+content** (collapses identical re-scrapes, keeps "
     "genuinely-changed versions); add `--latest-only` to keep just the "
