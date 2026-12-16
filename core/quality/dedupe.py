@@ -19,7 +19,8 @@ Two dedupe modes:
   --latest-only  — key = URL (PDF rows: URL + found_on). Keeps the newest row per
                    key by scraped_at (else extracted_at, else read order), dropping
                    older versions. An HTML row with empty content or a challenge
-                   title never replaces a non-empty one; such kept-older rows and
+                   page (title or short block text, corpus.is_challenge_row) never
+                   replaces a non-empty one; such kept-older rows and
                    "doubtful" ones (newest content < half the longest version) are
                    listed in data/<project>/_audit/dedupe/<UTC stamp>.tsv.
 
@@ -50,7 +51,7 @@ import os
 from datetime import datetime, timezone
 
 from core.quality._env import DATA_DIR
-from core.quality.corpus import CHALLENGE_TITLES, is_pdf_row, pdf_found_on
+from core.quality.corpus import is_challenge_row, is_pdf_row, pdf_found_on
 from core.quality.corpus import fingerprint as _fingerprint
 
 
@@ -111,9 +112,7 @@ def _ts(s):
 def _candidate(rec, fi, off, html):
     content = rec.get("content")
     clen = len(content.strip()) if isinstance(content, str) else 0
-    title = rec.get("title")
-    challenge = isinstance(title, str) and title.strip().casefold() in CHALLENGE_TITLES
-    weak = html and (clen == 0 or challenge)
+    weak = html and (clen == 0 or is_challenge_row(rec.get("title"), content))
     sa, ea = _ts(rec.get("scraped_at")), _ts(rec.get("extracted_at"))
     return (not weak, sa, ea, fi, off, clen)
 

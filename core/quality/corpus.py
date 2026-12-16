@@ -75,7 +75,7 @@ def pdf_found_on(rec):
     return rec.get("found_on") or None
 
 
-# Exact titles (stripped, casefolded) of bot-challenge interstitials.
+# Exact titles (whitespace-collapsed, casefolded, curly apostrophes as ') of bot-challenge interstitials.
 CHALLENGE_TITLES = {
     "just a moment...",
     "just a moment",
@@ -86,7 +86,55 @@ CHALLENGE_TITLES = {
     "vercel security checkpoint",
     "nur einen moment…",
     "nur einen moment...",
+    "access to this page has been denied",
+    "bloomberg - are you a robot?",
+    "shieldsquare captcha",
+    "rate limit reached",
+    "429 too many requests",
 }
+
+# Block/challenge page texts as crawl rows store them (text only, no HTML). Matched on
+# whitespace-normalised, casefolded content of at most CHALLENGE_MAX_CONTENT chars, so
+# an article quoting such a phrase never matches. Each entry: (phrases that must all
+# occur, title the row must have or None).
+CHALLENGE_MAX_CONTENT = 1024
+CHALLENGE_TEXTS = (
+    (("request unsuccessful. incapsula incident id",), None),
+    (("javascript is disabled", "verify that you're not a robot"), None),
+    (("you don't have permission to access",), "access denied"),
+    (("you have been blocked from accessing this website",), None),
+    (("you've reached the limit for the number of requests",), None),
+    (("you have been rate-limited",), None),
+    (("diese website nutzt einen sicherheitsservice",), None),
+    (("request forbidden by administrative rules",), None),
+    (("you do not have permission to access this document",), None),
+)
+
+
+_APOSTROPHES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'"})
+
+
+def _norm_text(s):
+    return (
+        " ".join(s.translate(_APOSTROPHES).split()).casefold()
+        if isinstance(s, str)
+        else ""
+    )
+
+
+def is_challenge_row(title, content):
+    """True for a bot-challenge/block page: an exact CHALLENGE_TITLES title, or short
+    content (<= CHALLENGE_MAX_CONTENT chars) carrying a CHALLENGE_TEXTS signature."""
+    t = _norm_text(title)
+    if t in CHALLENGE_TITLES:
+        return True
+    c = _norm_text(content)
+    if not c or len(c) > CHALLENGE_MAX_CONTENT:
+        return False
+    return any(
+        (need is None or t == need) and all(p in c for p in phrases)
+        for phrases, need in CHALLENGE_TEXTS
+    )
 
 
 def url_host(u):

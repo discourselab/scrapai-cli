@@ -270,6 +270,142 @@ def test_generic_titles_are_not_challenges(tmp_path):
     assert r["content"] == "also good"
 
 
+INCAPSULA = "Request unsuccessful. Incapsula incident ID: 0-270341863164281302"
+
+
+def test_newer_incapsula_row_keeps_older_real_row(tmp_path):
+    real = "Real page text " * 20
+    r, flags = _pick(
+        tmp_path,
+        row(content=real, title="Page", sa="2026-06-29T10:00:00"),
+        row(content=INCAPSULA, title="", sa="2026-07-11T10:00:00"),
+    )
+    assert r["content"] == real
+    assert [f[1] for f in flags] == ["kept_older_newer_weak"]
+
+
+def test_run_counts_incapsula_as_kept_older_not_doubtful(monkeypatch, tmp_path):
+    write(
+        crawl(tmp_path, "a.jsonl"),
+        [
+            row(content="x" * 400, sa="2026-06-29T10:00:00"),
+            row(content=INCAPSULA, title=None, sa="2026-07-11T10:00:00"),
+        ],
+    )
+    sp = run(monkeypatch, tmp_path)["spiders"][0]
+    assert (sp["kept_older"], sp["doubtful"]) == (1, 0)
+    assert out_rows(tmp_path)[0]["content"] == "x" * 400
+
+
+@pytest.mark.parametrize(
+    "title,content",
+    [
+        ("", INCAPSULA),
+        ("", "Request  unsuccessful.\nIncapsula\tincident ID: 1-2"),
+        (
+            "",
+            "JavaScript is disabled In order to continue, we need to verify that "
+            "you\u2019re not a robot. This requires JavaScript.",
+        ),
+        (
+            "Access Denied",
+            'Access Denied You don\'t have permission to access "http://x/" on this server.',
+        ),
+        (
+            "x",
+            "You have been blocked from accessing this website. If you are a site admin",
+        ),
+        ("x", "You've reached the limit for the number of requests that can be made"),
+        ("x", "You have been rate-limited for making too many requests"),
+        (
+            "x",
+            "www.x.org Sicherheitsüberprüfung wird durchgeführt Diese Website nutzt einen Sicherheitsservice",
+        ),
+        ("", "403 Forbidden Request forbidden by administrative rules."),
+        (
+            "403 Forbidden",
+            "Forbidden You do not have permission to access this document.",
+        ),
+        ("Access to this page has been denied", "anything"),
+        ("Bloomberg - Are you a robot?", "anything"),
+        ("ShieldSquare Captcha", "anything"),
+        (" Rate limit reached ", "anything"),
+        ("429 Too Many Requests", "anything"),
+    ],
+)
+def test_challenge_signatures_match(title, content):
+    assert corpus.is_challenge_row(title, content)
+
+
+@pytest.mark.parametrize(
+    "title,content",
+    [
+        ("", INCAPSULA + " " + "a" * 1100),  # over the cap: an article quoting it
+        ("", "JavaScript is disabled in your browser."),  # alone
+        ("", "Please verify that you're not a robot."),  # alone
+        (
+            "Report",
+            "You don't have permission to access this file",
+        ),  # title not Access Denied
+        ("Access Denied", "Access Denied"),  # title alone
+        ("Attention Required", "attention required"),
+        ("x", "Checking your browser before accessing the site."),
+        ("x", "Just a moment please"),
+        ("x", "Are you a robot? Take our quiz."),
+        ("Page", ""),
+        (None, None),
+    ],
+)
+def test_challenge_signatures_negative(title, content):
+    assert not corpus.is_challenge_row(title, content)
+
+
+def test_challenge_content_cap_boundary():
+    base = "request unsuccessful. incapsula incident id "
+    at_cap = base + "x" * (corpus.CHALLENGE_MAX_CONTENT - len(base))
+    assert len(at_cap) == corpus.CHALLENGE_MAX_CONTENT
+    assert corpus.is_challenge_row("", at_cap)
+    assert not corpus.is_challenge_row("", at_cap + "x")
+    # the cap counts normalised text: whitespace padding does not push it over
+    assert corpus.is_challenge_row("", INCAPSULA + " \n\t" * 600)
+    for apos in ("\u2018", "\u02bc"):
+        text = "You" + apos + "ve reached the limit for the number of requests"
+        assert corpus.is_challenge_row("", text)
+
+
+def test_long_article_quoting_incapsula_is_kept_as_newest(tmp_path):
+    article = "Our site saw the message " + INCAPSULA + ". " + "Analysis follows. " * 80
+    r, flags = _pick(
+        tmp_path,
+        row(content="old text", sa="2026-01-01T00:00:00"),
+        row(content=article, sa="2026-02-01T00:00:00"),
+    )
+    assert r["content"] == article
+    assert flags == []
+
+
+def test_both_incapsula_newer_wins(tmp_path):
+    r, flags = _pick(
+        tmp_path,
+        row(content=INCAPSULA + " old", sa="2026-01-01T00:00:00"),
+        row(content=INCAPSULA + " new", sa="2026-02-01T00:00:00"),
+    )
+    assert r["content"] == INCAPSULA + " new"
+    assert flags == []
+
+
+def test_pdf_row_with_block_text_is_not_weak(tmp_path):
+    f = crawl(tmp_path, "a.jsonl")
+    older = pdf("https://site01.example/p", "2026-01-01T00:00:00")
+    older["content"] = "real pdf text " * 50
+    newer = pdf("https://site01.example/p", "2026-02-01T00:00:00")
+    newer["content"] = INCAPSULA
+    write(f, [older, newer])
+    rows, flags = kept([f], latest_only=True)
+    assert rows == [newer]
+    assert flags == []
+
+
 def test_newer_short_row_is_kept_and_listed_doubtful(tmp_path):
     r, flags = _pick(
         tmp_path,
