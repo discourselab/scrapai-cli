@@ -202,11 +202,13 @@ def dedupe(files, latest_only=False):
     return n, uniq, flags
 
 
-def _free_name(path):
-    """`path`, or `path-2`, `path-3`… — the first name that doesn't exist yet."""
+def _free_name(path, ext=""):
+    """`path`, or `path-2`, `path-3`… — the first name that doesn't exist yet. With
+    `ext` (a suffix of `path`), the counter goes before it: `x-2.tsv`."""
+    base = path[: len(path) - len(ext)]
     cand, i = path, 2
     while os.path.exists(cand):
-        cand, i = f"{path}-{i}", i + 1
+        cand, i = f"{base}-{i}{ext}", i + 1
     return cand
 
 
@@ -308,7 +310,7 @@ def run(project, opts):
             if report is None:
                 rdir = os.path.join(DATA_DIR, project, "_audit", "dedupe")
                 os.makedirs(rdir, exist_ok=True)
-                report = _free_name(os.path.join(rdir, f"{stamp}.tsv"))
+                report = _free_name(os.path.join(rdir, f"{stamp}.tsv"), ".tsv")
                 _append_tsv(report, [TSV_HEADER], "x")
             _append_tsv(report, [(name,) + f for f in flags])
             n_review += len(flags)

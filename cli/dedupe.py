@@ -44,6 +44,7 @@ def dedupe(project, only, files, latest_only):
     and such cases are listed in _audit/dedupe/<UTC stamp>.tsv. --file limits a run to the
     named crawl files and always merges 2+ of them into one.
 
+    \b
     Examples:
         ./scrapai dedupe --project news
         ./scrapai dedupe --project news --only acme_org

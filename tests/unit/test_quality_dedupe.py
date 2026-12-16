@@ -100,6 +100,9 @@ def test_free_name_adds_counter_on_collision(tmp_path):
     assert dd._free_name(p) == p + "-2"
     open(p + "-2", "w").close()
     assert dd._free_name(p) == p + "-3"
+    t = str(tmp_path / "20260101T000000Z.tsv")
+    open(t, "w").close()
+    assert dd._free_name(t, ".tsv") == str(tmp_path / "20260101T000000Z-2.tsv")
 
 
 def test_second_run_writes_nothing(monkeypatch, tmp_path):

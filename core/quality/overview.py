@@ -213,11 +213,7 @@ def _first_str(rec, *keys):
 
 # --------------------------------------------------------------------------- scan
 def _crawl_files(spider_dir):
-    return [
-        p
-        for p in sorted(glob.glob(os.path.join(spider_dir, "crawls", "*.jsonl")))
-        if not p.endswith(".superseded")
-    ]
+    return sorted(glob.glob(os.path.join(spider_dir, "crawls", "*.jsonl")))
 
 
 def profile_spider(spider, spider_dir, cfg, thin_chars):
