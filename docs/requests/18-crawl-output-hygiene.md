@@ -50,7 +50,7 @@ documented cause of the audit's duplicate-rows table, e.g. `site13_org`
 - **A:** `--limit` runs get `-s DELTAFETCH_ENABLED=False` — a throwaway
   verification crawl neither reads nor writes the production cache. (It also
   shouldn't *skip* anything: a re-test after a production crawl must still
-  fetch its 5 items.) Production behaviour unchanged.
+  fetch its 5 items.) Production behaviour unchanged. `--reset-deltafetch` on a `--limit` run is ignored with a one-line notice: it used to delete the production DeltaFetch store and checkpoint and move today's crawl file aside, which a test crawl never recreates.
 - **B:** `--reset-deltafetch` supersedes **today's file only** — renamed
   `crawl_DDMMYYYY.jsonl.superseded-<UTC timestamp>` (`-2`, `-3`, … on a clash, so a second same-day reset never overwrites the first backup; every
   quality lens globs `*.jsonl`, so it drops out automatically) before the

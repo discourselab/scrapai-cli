@@ -499,8 +499,15 @@ def _run_spider(
 
     click.echo(f"🚀 Running DB spider: {spider_name}")
 
-    # Reset DeltaFetch if requested (per-spider, per-project)
-    if reset_deltafetch:
+    # Reset DeltaFetch if requested (per-spider, per-project). A --limit test
+    # uses no DeltaFetch, no checkpoint and no crawl file, so a reset there
+    # would only destroy production state (docs/requests/18).
+    if reset_deltafetch and limit:
+        click.echo(
+            "ℹ️  --reset-deltafetch ignored: --limit test crawls run with "
+            "DeltaFetch off and never touch production files"
+        )
+    elif reset_deltafetch:
         # Use project-aware path to match DELTAFETCH_DIR setting
         # DeltaFetch middleware prepends ".scrapy/" automatically
         if project_name:

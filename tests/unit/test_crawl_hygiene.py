@@ -60,3 +60,46 @@ def test_second_same_day_reset_keeps_both_backups(tmp_path, monkeypatch):
     assert first.read_text() == "first\n"
     assert second.read_text() == "second\n"
     assert not today.exists()
+
+
+def _reset_run(tmp_path, monkeypatch, limit):
+    """Run _run_spider with --reset-deltafetch against a tmp DATA_DIR and a
+    stubbed DB + subprocess; return the three production paths."""
+    from unittest.mock import MagicMock, Mock, patch
+
+    mod = sys.modules["cli.crawl"]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(mod, "DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: Mock(returncode=1))
+    base = tmp_path / "data" / "proj" / "example_org"
+    crawl = base / "crawls" / f"crawl_{datetime.now().strftime('%d%m%Y')}.jsonl"
+    crawl.parent.mkdir(parents=True)
+    crawl.write_text("{}\n")
+    ckpt = base / "checkpoint" / "requests.seen"  # the run recreates the dir
+    ckpt.parent.mkdir()
+    ckpt.write_text("x")
+    db_file = tmp_path / ".scrapy" / "deltafetch" / "proj" / "example_org.db"
+    db_file.parent.mkdir(parents=True)
+    db_file.write_text("x")
+    with patch("core.db.get_db") as get_db:
+        db = Mock()
+        db.query.return_value.filter.return_value.first.return_value = Mock(
+            settings=[], rules=[]
+        )
+        cm = MagicMock()
+        cm.__enter__.return_value = db
+        get_db.return_value = cm
+        mod._run_spider(
+            "proj", "example_org", limit=limit, reset_deltafetch=True, detached=True
+        )
+    return crawl, db_file, ckpt
+
+
+def test_limit_reset_leaves_production_state(tmp_path, monkeypatch):
+    crawl, db_file, ckpt = _reset_run(tmp_path, monkeypatch, limit=5)
+    assert crawl.exists() and db_file.exists() and ckpt.exists()
+
+
+def test_production_reset_clears_production_state(tmp_path, monkeypatch):
+    crawl, db_file, ckpt = _reset_run(tmp_path, monkeypatch, limit=None)
+    assert not crawl.exists() and not db_file.exists() and not ckpt.exists()
