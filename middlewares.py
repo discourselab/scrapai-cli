@@ -3,6 +3,7 @@
 Scrapy middlewares for proxy support and enhanced downloading
 """
 
+import asyncio
 import logging
 import time
 from scrapy import signals, Request
@@ -300,19 +301,78 @@ class ChallengePageMiddleware:
     empty and non-HTML bodies, robots/llms files, compliance-file requests
     and sitemaps pass unchanged (a rejected sitemap stays visible to the
     audit).
+
+    BROWSER_ON_CHALLENGE (spider setting, docs/requests/48): a recognised
+    challenge page, whatever its status, is first rendered once by the
+    shared browser service on its lane for challenged pages; the rendered
+    page goes on to the spider in its place. A render that fails or is still
+    a challenge is dropped as above. Counted as `browser_on_challenge/
+    rendered|failed|refused`. Ignored under the Cloudflare handler (it
+    renders itself) and on a SESSION spider; refused for proxied requests
+    (the service renders from our own IP) and non-HTML URLs.
     """
 
     _PASS_FILES = ("/robots.txt", "/llms.txt", "/llms-full.txt")
+    # URLs never rendered: documents, not pages (docs/requests/48).
+    _NON_HTML = (
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".odt",
+        ".csv",
+        ".json",
+        ".txt",
+        ".zip",
+        ".gz",
+        ".rss",
+        ".epub",
+    )
+    # Seconds a crawl waits for one render, queueing included.
+    RENDER_TIMEOUT = 300
 
     def __init__(self, crawler):
         self.crawler = crawler
+        self._render_mode = None  # looked up on first use
+        self._site_locks = {}
+        self._last_render = {}
+        self._service_failed = False  # the service could not be started
 
     @classmethod
     def from_crawler(cls, crawler):
         return cls(crawler)
 
+    def _render_settings(self):
+        """(render on, spider proxied), read on first use: a spider's own
+        settings reach crawler.settings after the middlewares are built."""
+        if self._render_mode is None:
+            settings = self.crawler.settings
+            on = settings.getbool("BROWSER_ON_CHALLENGE") is True
+            if on and (
+                settings.getbool("CLOUDFLARE_ENABLED") is True
+                or settings.getbool("BROWSER_ENABLED") is True
+            ):
+                on = False  # the Cloudflare handler renders challenges itself
+            if on and settings.get("SESSION"):
+                logger.warning(
+                    "[browser_on_challenge] BROWSER_ON_CHALLENGE is ignored on "
+                    "a SESSION spider"
+                )
+                on = False
+            proxied = on and (
+                settings.getbool("PROXY_FROM_START") is True
+                or str(settings.get("PROXY_TYPE") or "auto") not in ("auto", "none")
+            )
+            self._render_mode = (on, proxied)
+        return self._render_mode
+
     def process_response(self, request, response):
-        if not 200 <= response.status < 300:
+        render, _ = self._render_settings()
+        is_2xx = 200 <= response.status < 300
+        if not is_2xx and not render:
             return response
         if not isinstance(response, TextResponse) or not response.body:
             return response
@@ -338,9 +398,136 @@ class ChallengePageMiddleware:
         vendor = challenge_vendor(response.text)
         if vendor is None:
             return response
+        if render:
+            refusal = self._refusal(request)
+            if refusal is None:
+                # A coroutine: Scrapy's middleware manager awaits it.
+                return self._render(request, response, vendor)
+            self.crawler.stats.inc_value("browser_on_challenge/refused")
+            logger.warning(
+                f"[browser_on_challenge] {request.url}: not rendered, {refusal}"
+            )
+        if not is_2xx:
+            return response  # as without the setting: left to HttpErrorMiddleware
+        self._drop(response, vendor)
+
+    def _drop(self, response, vendor):
         self.crawler.stats.inc_value(f"challenge/{vendor}")
         logger.warning(
             f"[challenge] {response.url}: {vendor} challenge page "
             f"(HTTP {response.status}), dropped"
         )
         raise IgnoreRequest(f"{vendor} challenge page: {response.url}")
+
+    def _refusal(self, request):
+        """Why ``request`` is not rendered, or None."""
+        if urlparse(request.url).path.lower().endswith(self._NON_HTML):
+            return "not an HTML URL"
+        if self._render_settings()[1] or request.meta.get("proxy"):
+            # The browser service renders from our own IP, never via a proxy.
+            return "the request goes via a proxy"
+        return None
+
+    def _site_key(self, request):
+        """The download slot key of the site ``request`` is for."""
+        try:
+            return self.crawler.engine.downloader.get_slot_key(request)
+        except Exception:
+            return urlparse(request.url).hostname
+
+    def _slot(self, key):
+        """Scrapy's download slot for ``key``, or None. Looked up each time:
+        an idle slot can be replaced while a render runs."""
+        try:
+            return self.crawler.engine.downloader.slots.get(key)
+        except Exception:
+            return None
+
+    def _hold_slot(self, key, now):
+        # Scrapy spaces a slot's downloads from slot.lastseen (monotonic).
+        slot = self._slot(key)
+        if slot is not None:
+            slot.lastseen = max(slot.lastseen, now)
+
+    async def _render(self, request, response, vendor):
+        """Render ``request`` once in the browser service (docs/requests/48)."""
+        key = self._site_key(request)
+        lock = self._site_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            # The render is a request to the site: it keeps the site's
+            # spacing (DOWNLOAD_DELAY, which carries any robots Crawl-delay)
+            # after its last download and its last render, and the site's
+            # downloads wait for it in turn. Monotonic, as Scrapy's slots.
+            delay = self.crawler.settings.getfloat("DOWNLOAD_DELAY", 0)
+            last = self._last_render.get(key, float("-inf"))
+            slot = self._slot(key)
+            if slot is not None:
+                delay = max(delay, slot.delay)
+                last = max(last, slot.lastseen)
+            wait = last + delay - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            try:
+                # The asyncio loop's own executor, never Twisted's pool.
+                job = asyncio.ensure_future(
+                    asyncio.to_thread(self._call_service, request.url)
+                )
+                while True:
+                    # Kept fresh while the render runs: no download of the
+                    # site starts until `delay` after the render ends.
+                    self._hold_slot(key, time.monotonic())
+                    done, _ = await asyncio.wait({job}, timeout=1)
+                    if done:
+                        break
+                resp = job.result()
+            finally:
+                now = time.monotonic()
+                self._last_render[key] = now
+                self._hold_slot(key, now)
+        stats = self.crawler.stats
+        if not resp or not resp.get("ok"):
+            reason = (resp or {}).get("error") or "no answer from the browser service"
+            stats.inc_value("browser_on_challenge/failed")
+            logger.warning(
+                f"[browser_on_challenge] {request.url}: render failed ({reason})"
+            )
+            self._drop(response, vendor)
+        html = resp.get("html") or ""
+        again = challenge_vendor(html)
+        if again is not None:
+            stats.inc_value("browser_on_challenge/failed")
+            logger.warning(
+                f"[browser_on_challenge] {request.url}: still a challenge "
+                "after the render"
+            )
+            self._drop(response, again)
+        stats.inc_value("browser_on_challenge/rendered")
+        logger.info(f"[browser_on_challenge] {request.url}: rendered")
+        return HtmlResponse(
+            url=resp.get("url") or request.url,
+            status=int(resp.get("status") or 200),
+            body=html.encode("utf-8"),
+            encoding="utf-8",
+            request=request,
+            flags=["browser_on_challenge"],
+        )
+
+    def _call_service(self, url):
+        """One cf_verify on the service's lane for challenged pages. Starts
+        the service if it is down (one try per crawl); never sends a second
+        request."""
+        from handlers.cloudflare_handler import service_payload
+        from utils import browser_client
+
+        if self._service_failed:
+            return {"ok": False, "error": "browser service could not be started"}
+        if not browser_client.ensure_running():
+            # Tried once: later renders fail at once instead of each waiting
+            # for another start.
+            self._service_failed = True
+            return {"ok": False, "error": "browser service could not be started"}
+        payload = service_payload(self.crawler.settings, url)
+        payload.update(session=None, on_challenge=True, reverify=True)
+        return browser_client.request(
+            "cf_verify", timeout=self.RENDER_TIMEOUT, **payload
+        )

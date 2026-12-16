@@ -41,6 +41,27 @@ launching a browser, so it's far faster. Only enable browser mode
 content genuinely needs JavaScript rendering. `CURL_CFFI_ENABLED` and the browser
 settings are mutually exclusive — curl_cffi takes precedence when both are set.
 
+### Only a few pages challenged: `BROWSER_ON_CHALLENGE`
+
+When plain HTTP or curl_cffi gets every page but a few challenged ones (an AWS
+WAF, Akamai, Imperva, Vercel or Cloudflare challenge page), keep the light
+transport and add:
+
+```json
+{
+  "BROWSER_ON_CHALLENGE": true
+}
+```
+
+Each challenged page is then rendered once by the browser service, on one tab
+kept for such pages, and the rendered page reaches the spider in its place. The
+crawl stays out of the browser crawls' Pueue group. A render that fails or is
+still a challenge is dropped and counted (`challenge/<vendor>`,
+`browser_on_challenge/rendered|failed|refused`). The render keeps the spider's
+`DOWNLOAD_DELAY` and loads the page's subresources like any browser visit. It is
+refused for proxied requests (the service renders from our own IP) and non-HTML
+URLs, and ignored with a `SESSION` or under browser mode.
+
 ---
 
 ## Browser Mode: Two Names, One Behavior
@@ -148,6 +169,7 @@ Only use if hybrid mode fails. **Slow** - keeps browser open for every request.
 | `CF_POST_DELAY` | 5 | Seconds after successful verification |
 | `CF_WAIT_SELECTOR` | — | CSS selector to wait for |
 | `CF_WAIT_TIMEOUT` | 10 | Selector wait timeout (seconds) |
+| `BROWSER_ON_CHALLENGE` | false | Plain HTTP / curl_cffi spider: render only challenged pages in the browser service |
 | `CONCURRENT_REQUESTS` | 16 | Must be 1 for browser-only mode |
 
 ---

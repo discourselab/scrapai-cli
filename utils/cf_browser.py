@@ -14,6 +14,8 @@ from typing import List, Optional
 
 from cloakbrowser import launch_async
 
+from core.block_signals import challenge_vendor
+
 logger = logging.getLogger(__name__)
 
 
@@ -76,6 +78,14 @@ class CloudflareBrowserClient:
         # browser context is created already logged in. See core/sessions.py.
         self.session_file = session_file
         self.cf_verified = False
+        # Seconds verify_cloudflare waits for a challenge to clear; the
+        # browser service's lane for challenged pages waits less (requests/48).
+        self.verify_budget = 120
+        # True on the browser service's lane for challenged pages only:
+        # verify there also waits out other vendors' challenge pages (AWS
+        # WAF, Akamai, ...). Elsewhere unchanged, so such a page never makes
+        # a pool lane escalate to a proxy (docs/requests/48).
+        self.all_vendors = False
         self.post_cf_delay = post_cf_delay
         self.fetch_lock = None  # Created lazily on first fetch
         self._lock_init_lock = threading.Lock()
@@ -203,7 +213,7 @@ class CloudflareBrowserClient:
 
             # Wait for CF challenge to resolve — keep browser alive the whole time
             logger.debug("Waiting for CF challenge to resolve...")
-            max_retries = 24  # 24 retries × 5s = 120s per proxy level
+            max_retries = max(1, self.verify_budget // 5)  # one check per 5 s
             turnstile_clicked = False
             for attempt in range(max_retries):
                 await asyncio.sleep(5)  # Wait 5s between checks
@@ -233,6 +243,14 @@ class CloudflareBrowserClient:
                     if not cf_blocked and "challenges.cloudflare.com" in html_check:
                         if len(html_check) < 35000:
                             cf_blocked = True
+                    # Other vendors' challenge pages, by the shared detector,
+                    # on the lane for challenged pages (docs/requests/48).
+                    if (
+                        not cf_blocked
+                        and self.all_vendors
+                        and challenge_vendor(html_check)
+                    ):
+                        cf_blocked = True
                     if cf_blocked:
                         logger.debug(
                             f"CF challenge still active after {(attempt + 1) * 5}s "

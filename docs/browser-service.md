@@ -52,6 +52,10 @@ identical either way.
   Cloudflare concurrently without interfering.
 - **LRU eviction.** When more than `--pool` sites are in play, the
   least-recently-used tab is closed.
+- **One more tab for challenged pages.** Crawls with `BROWSER_ON_CHALLENGE`
+  send their challenged pages to a tab of their own, outside the `--pool`
+  tabs and never evicted. It renders one page at a time, in arrival order,
+  for any site.
 
 Memory: one shared browser for, say, 5 sites uses roughly **half** of what 5
 separate browsers would (one browser baseline instead of five).

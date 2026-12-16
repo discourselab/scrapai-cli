@@ -17,8 +17,9 @@ from urllib.parse import urlparse
 
 from utils.cf_browser import CloudflareBrowserClient
 from utils.inspector import _capture_screenshot
-from utils.lane_pool import LanePool
+from utils.lane_pool import LanePool, ReservedLane
 from core import proxy as proxy_mod
+from core.block_signals import challenge_vendor
 from settings import USER_AGENT
 
 
@@ -105,12 +106,119 @@ def _session_file(req):
     return str(p) if p.exists() else None
 
 
-async def handle_request(pool, req, stop):
+# On-challenge renders (docs/requests/48): a render may take this long in
+# all (two loads and one challenge solve), the challenge solve within it at
+# most RESERVED_VERIFY_BUDGET (the pool's lanes wait up to 120 s).
+RESERVED_RENDER_BUDGET = 90
+RESERVED_VERIFY_BUDGET = 45
+
+
+async def _render_on_challenge(reserved, req, client_gone=None, proxied=None):
+    """Render one challenged page on the reserved lane (docs/requests/48).
+
+    Renders queue first in, first out on the lane's lock, held across the
+    whole fetch, challenge check and status/URL read, so two sites never
+    cross. A render whose client has gone (it timed out while queued) is
+    skipped. The lane's challenge state is lane-wide, so every render checks
+    the page itself and solves a challenge it finds; a failed solve fails
+    this render only and never relaunches the browser.
+    """
+    if reserved is None:
+        return {"ok": False, "error": "no reserved lane"}
+    if proxied is not None and proxied():
+        # A crawl asks for a render from our own IP (it refuses proxied
+        # requests itself); a service started with a proxy cannot give one.
+        return {"ok": False, "error": "the browser service runs via a proxy"}
+    if reserved.waiting >= reserved.max_waiting:
+        return {"ok": False, "error": "reserved lane busy"}
+    reserved.waiting += 1
+    try:
+        await reserved.lock.acquire()
+    finally:
+        reserved.waiting -= 1
+    try:
+        if client_gone is not None and client_gone():
+            return {"ok": False, "error": "client gone"}
+        lane = await reserved.get()
+        try:
+            return await asyncio.wait_for(
+                _render_on_lane(lane, req), RESERVED_RENDER_BUDGET
+            )
+        except asyncio.TimeoutError:
+            # Stop the cut-off navigation, so the next render starts clean.
+            try:
+                await asyncio.wait_for(lane.page.goto("about:blank"), 10)
+            except Exception:
+                pass
+            return {"ok": False, "error": "render timed out"}
+    finally:
+        reserved.lock.release()
+
+
+async def _open_reserved_lane(parent):
+    """The lane for challenged pages: never lane 0 (the parent), a tab of its
+    own. fetch() is told the lane is verified, so it never verifies or
+    relaunches the shared browser itself; _render_on_lane solves any
+    challenge it finds."""
+    lane = await parent.attach_lane()
+    lane.cf_verified = True
+    lane.verify_budget = RESERVED_VERIFY_BUDGET
+    lane.all_vendors = True  # verify waits out any vendor's challenge
+    return lane
+
+
+def _reserved_lane_stale(lane, parent):
+    """The reserved lane's tab is gone: closed, or its browser relaunched."""
+    page = getattr(lane, "page", None)
+    return (
+        page is None
+        or page.is_closed()
+        or getattr(lane, "browser", None) is not parent.browser
+    )
+
+
+async def _render_on_lane(lane, req):
+    url = req["url"]
+
+    def fetch():
+        # Cleared first: the lane is shared by sites, a value left by the
+        # previous one must never be read for this one.
+        lane.last_status = lane.last_url = None
+        return lane.fetch(
+            url,
+            wait_selector=req.get("wait_selector"),
+            wait_timeout=req.get("wait_timeout", 10),
+        )
+
+    html = await fetch()
+    if html and challenge_vendor(html):
+        if not await lane.verify_cloudflare(url):
+            return {"ok": False, "error": "challenge not passed"}
+        html = await fetch()
+    if not html:
+        return {"ok": False, "error": "render failed"}
+    return {
+        "ok": True,
+        "html": html,
+        "status": getattr(lane, "last_status", None) or 200,
+        "url": getattr(lane, "last_url", None) or url,
+    }
+
+
+async def handle_request(
+    pool, req, stop, reserved=None, client_gone=None, proxied=None
+):
     """Route one request to a lane and return the response dict.
 
     Pure of socket I/O so it can be tested with a fake pool/lane.
+    ``reserved``: the ReservedLane for on-challenge renders; ``client_gone``:
+    returns True once the requesting client has disconnected; ``proxied``:
+    returns True while the browser runs via a proxy.
     """
     action = req.get("action")
+
+    if action == "cf_verify" and req.get("on_challenge"):
+        return await _render_on_challenge(reserved, req, client_gone, proxied)
 
     if action == "ping":
         return {"ok": True, "pid": os.getpid()}
@@ -195,8 +303,15 @@ async def _run(port, proxy_type, pool_size):
         await lane.close_lane()
 
     pool = LanePool(_open_lane, _close_lane, max_lanes=pool_size)
+
+    reserved = ReservedLane(
+        lambda: _open_reserved_lane(parent),
+        _close_lane,
+        stale=lambda lane: _reserved_lane_stale(lane, parent),
+    )
     print(
-        f"[browser-service] browser ready, {pool_size}-lane pool, "
+        f"[browser-service] browser ready, {pool_size}-lane pool "
+        "+ 1 lane for challenged pages, "
         f"listening on 127.0.0.1:{port}",
         flush=True,
     )
@@ -208,7 +323,25 @@ async def _run(port, proxy_type, pool_size):
         try:
             line = await reader.readline()
             req = json.loads(line.decode())
-            resp = await handle_request(pool, req, stop)
+            if req.get("on_challenge"):
+                # The client sends nothing more: a read completes only when
+                # it disconnects (gave up waiting).
+                eof = asyncio.ensure_future(reader.read(1))
+                # A reset connection must not log "exception never retrieved".
+                eof.add_done_callback(lambda f: f.cancelled() or f.exception())
+                try:
+                    resp = await handle_request(
+                        pool,
+                        req,
+                        stop,
+                        reserved=reserved,
+                        client_gone=eof.done,
+                        proxied=lambda: parent.proxy_url is not None,
+                    )
+                finally:
+                    eof.cancel()
+            else:
+                resp = await handle_request(pool, req, stop)
         except Exception as e:
             resp = {"ok": False, "error": str(e)}
 
@@ -225,6 +358,7 @@ async def _run(port, proxy_type, pool_size):
         await stop.wait()
 
     await pool.close()
+    await reserved.close()
     await parent.close()
     print("[browser-service] stopped", flush=True)
 

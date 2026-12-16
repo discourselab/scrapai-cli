@@ -44,6 +44,19 @@ def _make_response(url: str, body: str, request):
     return cls(url=url, body=body.encode("utf-8"), encoding="utf-8", request=request)
 
 
+def service_payload(spider_settings, url):
+    """The browser service's cf_verify fields for ``url`` under a spider's
+    settings (see _verify_via_service). Shared with the on-challenge render
+    (docs/requests/48).
+    """
+    return {
+        "url": url,
+        "session": spider_settings.get("SESSION"),
+        "wait_selector": spider_settings.get("CF_WAIT_SELECTOR"),
+        "wait_timeout": spider_settings.get("CF_WAIT_TIMEOUT", 10),
+    }
+
+
 def _start_event_loop(loop):
     """Run event loop forever in a dedicated thread."""
     asyncio.set_event_loop(loop)
@@ -379,29 +392,14 @@ class CloudflareDownloadHandler:
         """
         from utils import browser_client
 
-        spider_settings = getattr(spider, "custom_settings", {})
-        session_name = spider_settings.get("SESSION")
-        wait_selector = spider_settings.get("CF_WAIT_SELECTOR")
-        wait_timeout = spider_settings.get("CF_WAIT_TIMEOUT", 10)
+        payload = service_payload(getattr(spider, "custom_settings", {}), url)
 
         def _call():
-            resp = browser_client.request(
-                "cf_verify",
-                url=url,
-                session=session_name,
-                wait_selector=wait_selector,
-                wait_timeout=wait_timeout,
-            )
+            resp = browser_client.request("cf_verify", **payload)
             if resp is None:
                 # Service down (e.g. someone ran `browser stop`) — restart + retry.
                 if browser_client.ensure_running():
-                    resp = browser_client.request(
-                        "cf_verify",
-                        url=url,
-                        session=session_name,
-                        wait_selector=wait_selector,
-                        wait_timeout=wait_timeout,
-                    )
+                    resp = browser_client.request("cf_verify", **payload)
             return resp
 
         loop = asyncio.get_event_loop()
