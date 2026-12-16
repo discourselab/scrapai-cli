@@ -46,7 +46,7 @@ Apply only the steps that bear on this spider's symptom — a step that doesn't 
 
 4. **Common false "slow" causes**
    - **Autothrottle + browser mismatch:** renders get read as a slow server → AutoThrottle compounds the delay. Keep AutoThrottle on (the throughput profile in `project-seed.md`'s per-site block); never propose switching it off or going faster. Only slow down: raise `DOWNLOAD_DELAY`, lower concurrency.
-   - **Crawl-delay is not a cause to fix:** if robots.txt or llms.txt declares a `Crawl-delay`, a crawl at that pace is correct. Never propose a `DOWNLOAD_DELAY` below it or concurrency above 1; speed up only by cutting what is fetched (junk URLs, browser use).
+   - **Crawl-delay is not a cause to fix:** if robots.txt or llms.txt declares a `Crawl-delay`, a crawl at that pace is correct. Never propose a `DOWNLOAD_DELAY` below it or concurrency above 1; speed up only by cutting what is fetched (junk URLs, browser use). Exception, an outdated Crawl-delay: if the newest saved robots.txt and llms.txt (`crawls/robots_*.txt`, `crawls/llms_*.txt`, or a fresh fetch) no longer declare the Crawl-delay the spider's delay came from, lower `DOWNLOAD_DELAY` (and AutoThrottle start/max) to 5 s with concurrency 1, never further (not to the default throughput profile), and re-import; stop a crawl that is running at the old pace and requeue it without `--reset-deltafetch`, so pages already done are skipped.
    - **Concurrency misconfiguration:** browser-heavy crawls behave serially, so raising concurrency may not help; too low leaves idle slots.
    - **Duplicate inflation:** repeated runs or browser double-fetch. Check timestamps; if duplicates are already in the output, that points to Path B (clean restart with `--reset-deltafetch`) in step 8.
 
