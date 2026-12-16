@@ -130,7 +130,7 @@ def test_latest_only_picks_greatest_scraped_at_regardless_of_order(tmp_path):
     newer_file = crawl(tmp_path, "b.jsonl")
     older_file = crawl(tmp_path, "a.jsonl")
     # the newest row sits in the file with the OLDER mtime, rows shuffled
-    write(newer_file, [row(content="v3", sa="2026-03-01T00:00:00.5")], mtime=1000)
+    write(newer_file, [row(content="v3", sa="2026-03-01T00:00:00.500000")], mtime=1000)
     write(
         older_file,
         [
