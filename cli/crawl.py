@@ -9,7 +9,7 @@ import json
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
-from datetime import datetime, timezone
+from datetime import datetime
 from core.config import DATA_DIR
 
 
@@ -115,27 +115,43 @@ def _latest_crawl_file(project, spider):
 
 
 def _supersede_todays_crawl_file(crawls_dir):
-    """Rename TODAY's crawl_DDMMYYYY.jsonl -> *.jsonl.superseded-<UTC stamp> before a full
-    re-crawl. A same-day --reset-deltafetch is a repair — without this the new
+    """Rename TODAY's crawl_DDMMYYYY.jsonl -> *.jsonl.superseded-<YYYYMMDDTHHMMSS>
+    before a full re-crawl (local time, the same clock as the file's date). A
+    same-day --reset-deltafetch is a repair — without this the new
     run appends a second copy of everything it re-fetches into the same date
     file (docs/requests/18). Older days' files are NEVER touched: a reset on a
     later day is the versioning workflow (deliberate re-capture of updated
     pages), and prior rows may be the only copy of since-removed pages.
     Reversible (rename back to restore); the quality lenses glob *.jsonl, so a
     superseded file drops out of them automatically.
-    Never overwrites: a name already taken gets -2, -3, ... appended, so every
-    same-day reset keeps its own backup. Returns the backup path, or None."""
-    f = Path(crawls_dir) / f"crawl_{datetime.now().strftime('%d%m%Y')}.jsonl"
+    Never overwrites: a name already taken gets -2, -3, ... appended (a hard
+    link refuses an existing target atomically), so every same-day reset keeps
+    its own backup. Returns the backup path, or None."""
+    now = datetime.now()
+    f = Path(crawls_dir) / f"crawl_{now.strftime('%d%m%Y')}.jsonl"
     if not f.exists():
         return None
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    aside = Path(f"{f}.superseded-{stamp}")
+    stamp = now.strftime("%Y%m%dT%H%M%S")
     n = 1
-    while aside.exists():
-        n += 1
-        aside = Path(f"{f}.superseded-{stamp}-{n}")
-    f.rename(aside)
-    return aside
+    while True:
+        aside = Path(f"{f}.superseded-{stamp}" + (f"-{n}" if n > 1 else ""))
+        try:
+            os.link(f, aside)
+        except FileExistsError:
+            n += 1
+            continue
+        except OSError:  # no hard links here: check, then rename
+            if aside.exists():
+                n += 1
+                continue
+            f.rename(aside)
+            return aside
+        try:
+            f.unlink()
+        except OSError:  # never leave today's file sharing data with the backup
+            aside.unlink()
+            raise
+        return aside
 
 
 def _build_detached_cmd(
