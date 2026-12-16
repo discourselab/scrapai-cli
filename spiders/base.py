@@ -257,6 +257,11 @@ class BaseDBSpiderMixin:
             yield self._build_pdf_item(response, source_label)
             self._items_scraped += 1
             return
+        # Other binaries (images, archives) arrive as a bare Response, with no
+        # text to extract (docs/requests/46).
+        if not hasattr(response, "text"):
+            logger.info(f"Skipping non-text response {response.url}")
+            return
 
         default_strategies = ["trafilatura", "newspaper"]
 

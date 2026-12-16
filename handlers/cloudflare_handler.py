@@ -25,23 +25,36 @@ import time
 from typing import Dict, Optional
 from urllib.parse import urlparse
 
-from scrapy.http import HtmlResponse, Request, XmlResponse
+from scrapy.http import Request, TextResponse
+from scrapy.http.headers import Headers
 from twisted.internet import threads
+
+from handlers.response_class import response_class
 
 logger = logging.getLogger(__name__)
 
 
-def _make_response(url: str, body: str, request):
-    """Pick the right Scrapy response class based on URL pattern.
+class _Page(str):
+    """Fetched text that also carries the response's Content-Type, for
+    _make_response. Browser-rendered pages have none (docs/requests/46)."""
 
-    Scrapy's SitemapSpider only treats responses as sitemaps when they're
-    XmlResponse instances (or url.endswith('.xml')) — paginated sitemap URLs
-    like `sitemap.xml?page=1` fail the URL check, so we route by pattern here.
+    content_type = None
+
+
+def _make_response(url: str, body: str, request):
+    """Wrap fetched text in the right Scrapy response class.
+
+    Scrapy's SitemapSpider reads a sitemap only from an XmlResponse (or a URL
+    ending in .xml), so the class comes from the Content-Type and the body
+    rather than the URL: a sitemap at /site-map/1 is XML, and a /sitemap page
+    the browser rendered to HTML is not (docs/requests/46).
     """
-    u = url.lower().split("?", 1)[0]
-    is_xml = u.endswith(".xml") or "/sitemap" in u
-    cls = XmlResponse if is_xml else HtmlResponse
-    return cls(url=url, body=body.encode("utf-8"), encoding="utf-8", request=request)
+    raw = body.encode("utf-8")
+    ctype = getattr(body, "content_type", None)
+    headers = Headers({"Content-Type": ctype} if ctype else {})
+    cls = response_class(url, raw, headers)
+    text = {"encoding": "utf-8"} if issubclass(cls, TextResponse) else {}
+    return cls(url=url, headers=headers, body=raw, request=request, **text)
 
 
 def _start_event_loop(loop):
@@ -445,7 +458,9 @@ class CloudflareDownloadHandler:
             logger.debug(
                 f"HTTP fetch (curl_cffi): {url} -> {response.status_code} ({len(response.text)} bytes)"
             )
-            return response.text
+            page = _Page(response.text)
+            page.content_type = response.headers.get("content-type")
+            return page
         except Exception as e:
             logger.error(f"HTTP fetch failed for {url}: {e}")
             return None

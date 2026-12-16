@@ -399,6 +399,7 @@ class CloudflareBrowserClient:
             or u.endswith(".json")
             or u.endswith(".txt")
             or "/sitemap" in u
+            or "/site-map" in u
         )
 
     async def _fetch_raw_http(self, url: str) -> Optional[str]:

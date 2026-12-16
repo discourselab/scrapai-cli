@@ -7,12 +7,13 @@ Chrome browser at the TLS handshake level — something Scrapy/Twisted cannot do
 Activated via spider setting: CURL_CFFI_ENABLED: true
 """
 
-import gzip
 import logging
 
 from curl_cffi import requests as cffi_requests
-from scrapy.http import HtmlResponse, TextResponse, Request
+from scrapy.http import Request
 from twisted.internet import threads
+
+from handlers.response_class import response_class, response_headers
 
 logger = logging.getLogger(__name__)
 
@@ -98,49 +99,24 @@ class CurlCffiDownloadHandler:
                 proxies=proxies_from_request(request),
             )
 
-            url_lower = response.url.lower()
-
-            if url_lower.endswith(".gz"):
-                # Decompress gzip in handler — Scrapy middlewares expect text responses
-                raw = gzip.decompress(response.content)
-                resp_headers = {
-                    k: v
-                    for k, v in response.headers.items()
-                    if k.lower()
-                    not in ("content-encoding", "transfer-encoding", "content-length")
-                }
-                logger.debug(
-                    f"curl_cffi fetch (gz): {request.url} -> {response.status_code} "
-                    f"({len(raw)} bytes decompressed)"
-                )
-                return TextResponse(
-                    url=response.url,
-                    status=response.status_code,
-                    headers=resp_headers,
-                    body=raw,
-                    encoding="utf-8",
-                    request=request,
-                )
-            else:
-                body = response.text.encode("utf-8")
-                # Strip content-encoding — already decoded by curl_cffi
-                resp_headers = {
-                    k: v
-                    for k, v in response.headers.items()
-                    if k.lower() not in ("content-encoding", "transfer-encoding")
-                }
-                logger.debug(
-                    f"curl_cffi fetch: {request.url} -> {response.status_code} "
-                    f"({len(body)} bytes, final url: {response.url})"
-                )
-                return HtmlResponse(
-                    url=response.url,
-                    status=response.status_code,
-                    headers=resp_headers,
-                    body=body,
-                    encoding="utf-8",
-                    request=request,
-                )
+            # The body as curl_cffi delivers it (content-encoding already
+            # undone), and the class Scrapy's own handler would pick, so a
+            # sitemap reaches SitemapSpider as XML and the charset is read
+            # from the headers or the document (docs/requests/46).
+            body = response.content
+            resp_headers = response_headers(response.headers.multi_items())
+            cls = response_class(response.url, body, resp_headers)
+            logger.debug(
+                f"curl_cffi fetch: {request.url} -> {response.status_code} "
+                f"({len(body)} bytes, {cls.__name__}, final url: {response.url})"
+            )
+            return cls(
+                url=response.url,
+                status=response.status_code,
+                headers=resp_headers,
+                body=body,
+                request=request,
+            )
 
         except Exception as e:
             logger.error(f"curl_cffi fetch failed for {request.url}: {e}")
