@@ -42,7 +42,7 @@ Do not hand back between stages and do not ask whether to continue. No interim m
 
 - First drop the sites that already have a spider in this project (`./scrapai spiders list --project <project>`), and say so in the report. Then write the rest to a CSV in the scratchpad with a `url` header, one site per row, and `./scrapai queue bulk <file.csv> --project <project>`. `queue bulk` takes only `.csv` or `.json`; any other file prints "Unsupported file format" and still exits 0, so check that the queue count went up.
 - Check for existing spiders of the same domain in other projects (`./scrapai spiders list`). Copy and adapt one rather than rebuilding from scratch, after checking its deny list against this project's exclusions (the other project's exclusions may differ).
-- `./scrapai browser start --pool 5 --proxy-type none` once (without `--proxy-type none` the service escalates refused fetches to the residential proxy on its own), shared by every agent. Never one browser per agent.
+- `./scrapai browser start --pool 5 --proxy-type none` once (the service never switches proxy per site; the flag states the direct route explicitly), shared by every agent. Never one browser per agent.
 - Start a watchlist file in the scratchpad: anything a build agent flagged but did not resolve (a thin section, an unverified selector, a suspected block, an odd date field), one entry per item, naming the spider and specific enough to act on. The build review reads it; it is the hand-off between stages.
 
 ### 2. Build — one agent per site, up to 5 at a time
