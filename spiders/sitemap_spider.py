@@ -169,6 +169,48 @@ class SitemapDatabaseSpider(BaseDBSpiderMixin, SitemapSpider):
             logger.warning(f"Cannot parse SITEMAP_SINCE '{since_str}': {e}")
             return None
 
+    async def start(self):
+        """Start requests. With SITEMAP_START_URL_PAGES on (docs/requests/39),
+        each start URL goes through _route_start_url, which saves one that is
+        not a sitemap as a page. Off: Scrapy's own start, unchanged."""
+        if not self.custom_settings.get("SITEMAP_START_URL_PAGES"):
+            async for request in super().start():
+                yield request
+            return
+        from scrapy import Request
+
+        for url in self.sitemap_urls:
+            kw = {"start_url": url}
+            yield Request(url, self._route_start_url, cb_kwargs=kw)
+
+    def _is_sitemap_response(self, response):
+        """robots.txt, a sitemap-looking URL, or a body Scrapy reads as one."""
+        path = urlparse(response.url).path.lower()
+        if "sitemap" in path or path.endswith((".xml", ".gz", "/robots.txt")):
+            return True
+        return self._get_sitemap_body(response) is not None
+
+    async def _route_start_url(self, response, start_url):
+        """A sitemap start URL takes the sitemap path. Any other start URL is
+        saved as a page by the first sitemap rule matching it, as a <loc>
+        would be; its links are not followed."""
+        if self._is_sitemap_response(response):
+            for request in self._parse_sitemap(response):
+                yield request
+            return
+        callback = next((c for r, c in self._cbs if r.search(start_url)), None)
+        if callback is None:
+            logger.info(f"Start URL {start_url} not saved: no rule matched")
+            return
+        logger.info(f"Start URL {start_url} is not a sitemap: saved as a page")
+        result = callback(response)
+        if hasattr(result, "__aiter__"):
+            async for item in result:
+                yield item
+        else:
+            for item in result or ():
+                yield item
+
     def sitemap_filter(self, entries):
         """Filter sitemap entries before requests are built.
 

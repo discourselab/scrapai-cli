@@ -198,6 +198,21 @@ Some sitemaps use non-conformant root-relative (`<loc>/blog/post-1</loc>`) or pr
 { "USE_SITEMAP": true, "EXTRACTOR_ORDER": ["custom"], "FIELDS": { "title": {"css": "h1::text"} } }
 ```
 
+## Pages in no sitemap: `SITEMAP_START_URL_PAGES`
+
+In sitemap mode a start URL that is not a sitemap is ignored by default. When a few content pages are in no sitemap (pages marked noindex, or a subsite with no sitemap), list them in `start_urls` next to the sitemap and set `"SITEMAP_START_URL_PAGES": true`:
+
+```json
+{
+  "start_urls": ["https://example.com/sitemap.xml", "https://example.com/about"],
+  "settings": { "USE_SITEMAP": true, "SITEMAP_START_URL_PAGES": true }
+}
+```
+
+- A start URL is treated as a sitemap when it is `robots.txt`, its path ends in `.xml`/`.gz` or contains `sitemap`, or its response is XML or gzip. Those go the sitemap way, as before.
+- Any other start URL is fetched and saved through the first section/rule its URL matches, exactly as if the sitemap listed it. If no rule matches, it is not saved; the crawl logs a line for each start URL handled this way.
+- Its links are not followed, and deny patterns are not applied to it: a page you don't want saved simply isn't listed. A URL that is also in the sitemap is fetched once.
+
 ## Common Sitemap Locations
 
 - `https://example.com/sitemap.xml`
