@@ -115,6 +115,14 @@ class CloudflareBrowserClient:
             return self._proxy_chain[self._chain_index]
         return None
 
+    @property
+    def launched_proxy(self) -> Optional[str]:
+        """The proxy the browser runs on: the last one in the chain once the
+        chain is exhausted (proxy_url is None then), None if direct."""
+        if not self._proxy_chain:
+            return None
+        return self._proxy_chain[min(self._chain_index, len(self._proxy_chain) - 1)]
+
     async def start(self):
         """Start CloakBrowser instance with current proxy."""
         proxy = self.proxy_url

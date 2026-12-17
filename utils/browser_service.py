@@ -125,10 +125,12 @@ async def _render_on_challenge(reserved, req, client_gone=None, proxied=None):
     """
     if reserved is None:
         return {"ok": False, "error": "no reserved lane"}
+    # A crawl asks for a render from our own IP (it refuses proxied requests
+    # itself); a service whose browser runs via a proxy cannot give one.
+    # Checked again once the lane is ours: lane 0 may escalate meanwhile.
+    via_proxy = {"ok": False, "error": "the browser service runs via a proxy"}
     if proxied is not None and proxied():
-        # A crawl asks for a render from our own IP (it refuses proxied
-        # requests itself); a service started with a proxy cannot give one.
-        return {"ok": False, "error": "the browser service runs via a proxy"}
+        return via_proxy
     if reserved.waiting >= reserved.max_waiting:
         return {"ok": False, "error": "reserved lane busy"}
     reserved.waiting += 1
@@ -139,7 +141,11 @@ async def _render_on_challenge(reserved, req, client_gone=None, proxied=None):
     try:
         if client_gone is not None and client_gone():
             return {"ok": False, "error": "client gone"}
+        if proxied is not None and proxied():
+            return via_proxy
         lane = await reserved.get()
+        if proxied is not None and proxied():
+            return via_proxy  # escalated while the lane was (re)opened
         try:
             return await asyncio.wait_for(
                 _render_on_lane(lane, req), RESERVED_RENDER_BUDGET
@@ -336,7 +342,7 @@ async def _run(port, proxy_type, pool_size):
                         stop,
                         reserved=reserved,
                         client_gone=eof.done,
-                        proxied=lambda: parent.proxy_url is not None,
+                        proxied=lambda: parent.launched_proxy is not None,
                     )
                 finally:
                     eof.cancel()

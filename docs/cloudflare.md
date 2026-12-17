@@ -60,7 +60,9 @@ still a challenge is dropped and counted (`challenge/<vendor>`,
 `browser_on_challenge/rendered|failed|refused`). The render keeps the spider's
 `DOWNLOAD_DELAY` and loads the page's subresources like any browser visit. It is
 refused for proxied requests (the service renders from our own IP) and non-HTML
-URLs, and ignored with a `SESSION` or under browser mode.
+URLs, and ignored with a `SESSION` or under browser mode. With `PROXY_TYPE` auto
+and a proxy configured, a site's first 403/429/503 sends its later requests via
+the proxy, so that site's challenges are no longer rendered.
 
 ---
 

@@ -140,6 +140,29 @@ async def test_failed_render_is_dropped_without_a_second_request(monkeypatch, an
     assert _counted(mw) == ["browser_on_challenge/failed", "challenge/aws_waf"]
 
 
+@pytest.mark.parametrize(
+    "error", [ValueError("truncated reply"), None], ids=["raises", "not_a_dict"]
+)
+async def test_unexpected_service_reply_is_dropped(monkeypatch, error):
+    # Anything _call_service raises besides OSError (a truncated JSON reply)
+    # or a reply that is not a dict fails the render the normal way.
+    calls = []
+
+    def request(action, timeout=180, **kwargs):
+        calls.append(action)
+        if error is not None:
+            raise error
+        return ["not", "a", "dict"]
+
+    monkeypatch.setattr(browser_client, "request", request)
+    monkeypatch.setattr(browser_client, "ensure_running", lambda: True)
+    mw = _on()
+    with pytest.raises(IgnoreRequest):
+        await _run(mw, Request(URL), _resp(URL, AWS_WAF, status=405))
+    assert calls == ["cf_verify"]
+    assert _counted(mw) == ["browser_on_challenge/failed", "challenge/aws_waf"]
+
+
 async def test_service_down_is_dropped_and_the_crawl_goes_on(monkeypatch):
     service = FakeService(monkeypatch, up=False)
     mw = _on()
@@ -503,7 +526,7 @@ async def test_service_wiring(monkeypatch):
     lane.browser = browser
 
     class FakeBrowser:
-        proxy_url = None
+        launched_proxy = None
 
         def __init__(self, **kwargs):
             self.browser = browser
@@ -610,6 +633,64 @@ async def test_proxied_service_refuses_renders():
     )
     assert resp == {"ok": False, "error": "the browser service runs via a proxy"}
     assert lane.fetched == []
+
+
+async def test_escalation_while_queued_refuses_the_render():
+    # Lane 0 escalates to a proxy while a render waits for the lane.
+    lane = FakeLane(delay=0.02)
+    reserved = _reserved(lane)
+    via_proxy = []
+    first = asyncio.ensure_future(
+        browser_service._render_on_challenge(
+            reserved, _req("https://a.example/1"), proxied=lambda: bool(via_proxy)
+        )
+    )
+    await asyncio.sleep(0)
+    second = asyncio.ensure_future(
+        browser_service._render_on_challenge(
+            reserved, _req("https://b.example/2"), proxied=lambda: bool(via_proxy)
+        )
+    )
+    await asyncio.sleep(0)
+    via_proxy.append(True)
+    assert (await first)["ok"]
+    assert await second == {
+        "ok": False,
+        "error": "the browser service runs via a proxy",
+    }
+    assert lane.fetched == ["https://a.example/1"]
+
+
+async def test_escalation_while_the_lane_opens_refuses_the_render():
+    lane = FakeLane()
+    via_proxy = []
+
+    async def open_lane():
+        via_proxy.append(True)  # escalated while the lane was being opened
+        return lane
+
+    async def close_lane(lane):
+        pass
+
+    reserved = ReservedLane(open_lane, close_lane)
+    resp = await browser_service._render_on_challenge(
+        reserved, _req(URL), proxied=lambda: bool(via_proxy)
+    )
+    assert resp == {"ok": False, "error": "the browser service runs via a proxy"}
+    assert lane.fetched == []
+    assert not reserved.lock.locked()
+
+
+def test_launched_proxy_follows_the_chain_to_its_end():
+    assert CloudflareBrowserClient().launched_proxy is None
+    client = CloudflareBrowserClient(proxy_chain=[None, "http://proxy.example:8080"])
+    assert client.launched_proxy is None
+    client._chain_index = 1
+    assert client.launched_proxy == "http://proxy.example:8080"
+    # Chain exhausted: proxy_url is None, the browser still runs on the proxy.
+    client._chain_index = 2
+    assert client.proxy_url is None
+    assert client.launched_proxy == "http://proxy.example:8080"
 
 
 async def test_stale_reserved_lane_is_reopened():

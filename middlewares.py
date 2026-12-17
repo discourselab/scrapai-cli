@@ -479,7 +479,12 @@ class ChallengePageMiddleware:
                     done, _ = await asyncio.wait({job}, timeout=1)
                     if done:
                         break
-                resp = job.result()
+                try:
+                    resp = job.result()
+                except Exception as e:  # e.g. a truncated reply
+                    resp = {"ok": False, "error": f"browser service error: {e!r}"}
+                if not isinstance(resp, dict):
+                    resp = None
             finally:
                 now = time.monotonic()
                 self._last_render[key] = now
