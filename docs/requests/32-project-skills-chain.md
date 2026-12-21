@@ -1,4 +1,4 @@
-# [RUNNER] Change request: project skills that build and review a whole project
+# [RUNNER — do not merge] Change request: project skills that build and review a whole project
 
 - **Status:** IMPLEMENTED IN THIS INSTANCE (2026-12-09)
 - **Files:** `.claude/commands/` — new `project-new.md`, `project-seed.md`, `project-review.md`, `subset-portal.md`; `spider-review.md`, `spider-slow.md` reworked; `spider-align.md` removed. `.claude/tools/` — new `review_inspect.py`, `deltafetch_forget.py`, `drop_denied_rows.py`, `crawl_sessions.py` (with `tests/unit/test_crawl_sessions_tool.py`). `.gitignore`
@@ -66,4 +66,4 @@ Nothing changes in the framework or the CLI. `/project-seed` and `/project-revie
 
 ## Merge note
 
-Stacked on PR 5, whose skills and docs it edits. Merge after PR 5, PR 18 (test crawls leave DeltaFetch alone), PR 28 (spider identity per project), PR 29 (site-block stop) and the browser-group PR, whose behaviour the skills describe.
+Do not merge: our own review procedure, not a general request; kept online for safe keeping. Stacked on PR 5, whose skills and docs it edits. Merge after PR 5, PR 18 (test crawls leave DeltaFetch alone), PR 28 (spider identity per project), PR 29 (site-block stop) and the browser-group PR, whose behaviour the skills describe.
