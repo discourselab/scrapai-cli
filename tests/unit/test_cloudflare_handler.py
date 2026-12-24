@@ -137,6 +137,13 @@ class TestBlockDetection:
         assert handler._is_blocked(html) is True
 
     @pytest.mark.unit
+    def test_detects_pow_wall(self):
+        """haphash proof-of-work wall (docs/requests/33)."""
+        from tests.unit.test_block_signals import POW_WALL
+
+        assert CloudflareDownloadHandler({})._is_blocked(POW_WALL) is True
+
+    @pytest.mark.unit
     def test_no_block_on_normal_html(self):
         """Test that normal HTML is not flagged as blocked."""
         handler = CloudflareDownloadHandler({})

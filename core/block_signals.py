@@ -17,6 +17,8 @@ _CHALLENGE_MARKERS = (
     "attention required",
     "error 1020",
     "error 1015",
+    # haphash proof-of-work wall (docs/requests/33)
+    "<title>verifying connection</title>",
 )
 
 
