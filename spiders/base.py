@@ -7,7 +7,7 @@ import re
 logger = logging.getLogger(__name__)
 
 
-def _apply_meta_fallback(item, html):
+def _apply_meta_fallback(item, html, bare_time=True):
     """Fill published_date/author from structured metadata (extruct) when the
     config's selectors didn't source them. The generic ('auto') path already
     runs extruct via SmartExtractor; this covers the pure-CSS path, which skips
@@ -17,7 +17,7 @@ def _apply_meta_fallback(item, html):
     from core.extractors import extract_meta_date, extract_meta_author
 
     if not item.get("published_date"):
-        item["published_date"] = extract_meta_date(html)
+        item["published_date"] = extract_meta_date(html, bare_time)
     if not item.get("author"):
         item["author"] = extract_meta_author(html)
 
@@ -248,7 +248,19 @@ class BaseDBSpiderMixin:
             "metadata_json": {"content_type": "pdf", "found_on": found_on.url},
         }
 
-    async def _extract_article(self, response, source_label="database_spider"):
+    def _bare_time_fallback(self, override=None):
+        """DATE_BARE_TIME_FALLBACK: section value, else spider's, else on."""
+        value = override
+        if value is None:
+            value = self.custom_settings.get("DATE_BARE_TIME_FALLBACK")
+        return True if value is None else bool(value)
+
+    async def _extract_article(
+        self,
+        response,
+        source_label="database_spider",
+        date_bare_time_fallback=None,
+    ):
         """Shared article extraction logic."""
         # PDFs (and similar binaries) aren't HTML: the extractors can't read them
         # and response.text/.css would raise. We follow .pdf links on purpose
@@ -270,6 +282,7 @@ class BaseDBSpiderMixin:
             strategies = default_strategies
 
         strategies = with_scroll_fallback(strategies, self.custom_settings)
+        bare_time = self._bare_time_fallback(date_bare_time_fallback)
 
         # Pure-CSS mode: skip the generic extractor entirely when the spider
         # signals "custom-only" (EXTRACTOR_ORDER == ["custom"]) and provides
@@ -281,7 +294,7 @@ class BaseDBSpiderMixin:
             or bool(self.custom_settings.get("CUSTOM_SELECTORS"))
         )
         if strategies == ["custom"] and field_extract_set:
-            item = self._build_item_pure_css(response, source_label)
+            item = self._build_item_pure_css(response, source_label, bare_time)
             if item:
                 yield item
                 self._items_scraped += 1
@@ -304,7 +317,9 @@ class BaseDBSpiderMixin:
         from core.extractors import SmartExtractor
 
         extractor = SmartExtractor(
-            strategies=strategies, custom_selectors=custom_selectors
+            strategies=strategies,
+            custom_selectors=custom_selectors,
+            bare_time_date=bare_time,
         )
 
         logger.info(f"Processing {response.url} (Length: {len(response.text)})")
@@ -365,7 +380,7 @@ class BaseDBSpiderMixin:
         "published_date",
     }
 
-    def _build_item_pure_css(self, response, source_label):
+    def _build_item_pure_css(self, response, source_label, bare_time=True):
         """Build an item using only FIELDS directives, no generic extractor.
 
         No length-based rejection: a page with only a video embed, a hero
@@ -385,7 +400,7 @@ class BaseDBSpiderMixin:
         self._apply_field_extract(item, response)
         # Pure-CSS mode skips the generic extractor (where extruct runs), so
         # source date/author from structured metadata if selectors didn't.
-        _apply_meta_fallback(item, response.text)
+        _apply_meta_fallback(item, response.text, bare_time)
         return item
 
     def _resolve_field_extract_config(self):
@@ -988,10 +1003,25 @@ class BaseDBSpiderMixin:
         """
         iterate_config = callback_config.get("iterate")
 
+        if callback_config.get("article") is not None:
+            return self._make_article_callback(callback_config["article"])
         if iterate_config:
             return self._make_iterate_callback(callback_name, callback_config)
         else:
             return self._make_standard_callback(callback_name, callback_config)
+
+    def _make_article_callback(self, article_config):
+        """The article reader with per-section options (a section's
+        `date_bare_time_fallback`)."""
+        fallback = article_config.get("date_bare_time_fallback")
+
+        async def article_callback(response):
+            async for item in self.parse_article(
+                response, date_bare_time_fallback=fallback
+            ):
+                yield item
+
+        return article_callback
 
     def _make_iterate_callback(self, callback_name, callback_config):
         """Generate a callback that iterates over listing rows and follows detail pages."""

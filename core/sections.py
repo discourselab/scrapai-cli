@@ -59,6 +59,15 @@ def expand_sections(config: Dict[str, Any]) -> Dict[str, Any]:
                 rule[key] = section[key]
 
         extract = section.get("extract")
+        bare_time = section.get("date_bare_time_fallback")
+        uses_reader = extract == "auto" or (
+            isinstance(extract, dict) and "auto" in extract.values()
+        )
+        if bare_time is not None and not uses_reader:
+            raise ValueError(
+                "date_bare_time_fallback needs the article reader: set it "
+                "only on a section with extract 'auto' or an 'auto' field"
+            )
 
         if extract is None:
             rule["callback"] = None
@@ -103,6 +112,13 @@ def expand_sections(config: Dict[str, Any]) -> Dict[str, Any]:
                 "section.extract must be 'auto', a selector dict, or absent; "
                 f"got {type(extract).__name__}"
             )
+
+        if bare_time is not None:
+            # The article reader with this section's option, as a callback.
+            name = f"parse_section_{index}"
+            article = {"date_bare_time_fallback": bare_time}
+            callbacks[name] = {"article": article}
+            rule["callback"] = name
 
         rules.append(rule)
 
