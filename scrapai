@@ -5,17 +5,23 @@ import sys
 import os
 
 def auto_activate_venv():
-    """Auto-activate virtual environment by re-executing script with venv Python."""
-    if hasattr(sys, 'real_prefix') or (hasattr(sys, 'base_prefix') and sys.base_prefix != sys.prefix):
-        return
+    """Re-exec with this project's own venv Python unless already running in it.
+
+    Checking only "am I in some venv?" let another active venv (e.g. one
+    activated in the shell that started Pueue) run scrapai without its
+    dependencies (docs/requests/35)."""
     if os.getenv('SKIP_VENV_CHECK') or os.getenv('AIRFLOW_HOME'):
         return
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
     for venv_name in ['.venv', 'venv']:
-        venv_python = os.path.join(script_dir, venv_name, 'bin', 'python')
+        venv_dir = os.path.join(script_dir, venv_name)
+        venv_python = os.path.join(venv_dir, 'bin', 'python')
         if os.path.exists(venv_python):
-            os.execv(venv_python, [venv_python] + sys.argv)
+            # sys.prefix, not the interpreter path: a venv's python is a
+            # symlink to the base interpreter.
+            if os.path.realpath(sys.prefix) != os.path.realpath(venv_dir):
+                os.execv(venv_python, [venv_python] + sys.argv)
             return
 
 def run_setup_standalone():
