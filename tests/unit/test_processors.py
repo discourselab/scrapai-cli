@@ -10,6 +10,7 @@ from core.processors import (
     default_processor,
     lowercase_processor,
     parse_datetime_processor,
+    html_to_text_processor,
     apply_processors,
     PROCESSORS,
 )
@@ -283,6 +284,36 @@ class TestApplyProcessors:
         assert result == 0
 
 
+class TestHtmlToTextProcessor:
+    def test_strips_tags_and_decodes_entities(self):
+        html = (
+            "<h2>Title &amp; more</h2>\n<p>First&nbsp;line &#8211; <em>emphasis</em>"
+            "<br />second line</p><script>var x = 1;</script>"
+            "<ul><li>one</li><li>two</li></ul>"
+        )
+        assert html_to_text_processor(html) == (
+            "Title & more\nFirst line \u2013 emphasis\nsecond line\none\ntwo"
+        )
+
+    def test_table_row_stays_on_one_line(self):
+        html = (
+            "<table><tr><th>Year</th><th>Value</th></tr>"
+            "<tr><td>2020</td><td>5</td></tr></table>"
+        )
+        assert html_to_text_processor(html) == "Year Value\n2020 5"
+
+    def test_plain_text_entities_decoded(self):
+        assert html_to_text_processor("Vietnam&#8217;s  plan") == "Vietnam\u2019s plan"
+
+    def test_list_and_non_string(self):
+        assert html_to_text_processor(["<b>a</b>", None]) == ["a", None]
+        assert html_to_text_processor(None) is None
+
+    def test_in_chain(self):
+        configs = [{"type": "html_to_text"}]
+        assert apply_processors("<p>x &lt; y</p>", configs) == "x < y"
+
+
 class TestProcessorRegistry:
     def test_all_processors_registered(self):
         expected = {
@@ -294,6 +325,7 @@ class TestProcessorRegistry:
             "default",
             "lowercase",
             "parse_datetime",
+            "html_to_text",
         }
         assert set(PROCESSORS.keys()) == expected
 
