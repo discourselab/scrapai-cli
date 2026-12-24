@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from urllib.parse import urljoin
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,71 @@ def _extract_pdf_text(pdf_bytes):
                 pass
 
 
+# Where a page can carry a PDF URL. `<a href>` is the common case; `<option
+# value>` covers themes that put the download behind a share/download modal
+# whose submit button is JS, so the URL never appears in an anchor
+# (docs/requests/27). `_pdf_links` only takes values it recognises as PDF
+# links, which is what keeps this safe: ordinary option values are selection
+# keys (language codes, years, slugs), never PDF links. `iframe src` covers
+# embedded viewers, `data-downloadurl` download buttons whose href is `#`, and
+# `source` the DearFlip flipbook attribute form.
+_PDF_URL_SOURCES = (
+    "a::attr(href), option::attr(value), iframe::attr(src),"
+    " [data-downloadurl]::attr(data-downloadurl),"
+    " [class*='_df_']::attr(source)"
+)
+# DearFlip flipbooks name their PDF only in a `var option_df_<id> = {...}`
+# script, as a JSON string literal (`\/`, `\uXXXX` escapes).
+_DEARFLIP_SOURCE = re.compile(r'"source"\s*:\s*("(?:[^"\\]|\\.)*")')
+# imweb post attachments (`href="#"`) name the file in `data-msa-file-url`,
+# a path relative to imweb's upload CDN.
+_IMWEB_UPLOAD = "https://cdn.imweb.me/upload/"
+# Embedded page data (Next.js RSC `self.__next_f.push(...)`, `<script
+# type=...json>`) can hold a document URL as a JSON string and nowhere else.
+_DATA_URL = re.compile(r"https?://[^\s\"'<>\\]+")
+_JSON_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\/")
+
+
+def _dearflip_sources(response):
+    """PDF URLs from DearFlip `option_df_` settings scripts, no others."""
+    out = []
+    for script in response.css("script::text").getall():
+        if "option_df_" not in script:
+            continue
+        for literal in _DEARFLIP_SOURCE.findall(script):
+            try:
+                out.append(json.loads(literal))
+            except ValueError:
+                pass
+    return out
+
+
+def _page_data_urls(response):
+    """Absolute URLs in RSC and JSON data scripts, no other script."""
+    out = []
+    for sel in response.css("script"):
+        script = sel.xpath("string()").get()
+        if "json" in sel.attrib.get("type", "").lower() or "self.__next_f" in script:
+            script = _JSON_ESCAPE.sub(
+                lambda m: chr(int(m[1], 16)) if m[1] else "/", script
+            )
+            out += _DATA_URL.findall(script)
+    return out
+
+
 def _pdf_links(response):
     """Absolute PDF URLs linked on an HTML page. [] for non-HTML responses."""
     try:
-        hrefs = response.css("a::attr(href)").getall()
+        hrefs = response.css(_PDF_URL_SOURCES).getall()
+        hrefs += _dearflip_sources(response)
+        hrefs += _page_data_urls(response)
+        hrefs += [
+            urljoin(_IMWEB_UPLOAD, v)
+            for v in response.css(
+                "[data-msa-file-url]:not([data-msa-secret='Y'])"
+                "::attr(data-msa-file-url)"
+            ).getall()
+        ]
     except Exception:
         return []  # non-HTML response (a PDF, etc.) has no .css
     out, seen = [], set()
