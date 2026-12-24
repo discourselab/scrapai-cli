@@ -175,6 +175,8 @@ Sitemap mode works with **either** format: add `"USE_SITEMAP": true` to a `secti
 { "USE_SITEMAP": true, "EXTRACTOR_ORDER": ["trafilatura", "newspaper"] }
 ```
 
+**Start URLs that are not sitemaps** are ignored in sitemap mode unless `"SITEMAP_START_URL_PAGES": true` (default off) is set; then each is fetched and saved through the first rule its URL matches, without following its links. See [sitemap.md](sitemap.md#pages-in-no-sitemap-sitemap_start_url_pages).
+
 **With callbacks** — rules with `callback` route URLs to named callbacks instead of `parse_article`:
 ```json
 {
