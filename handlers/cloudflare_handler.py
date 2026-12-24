@@ -20,6 +20,7 @@ browser_only (slow, for JS-rendered SPAs that need a real browser every page):
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from typing import Dict, Optional
@@ -223,6 +224,23 @@ class CloudflareDownloadHandler:
                 "(request will be retried)"
             )
         html, _cookies, _user_agent = result
+        is_utility_file = request.url.endswith(("robots.txt", "sitemap.xml", ".ico"))
+        if not is_utility_file and self._is_blocked(html):
+            # Clearance expired or a challenge served: re-solve once in the
+            # browser, as hybrid does, instead of storing the challenge page.
+            logger.warning(
+                f"[{spider.name}] Blocked on {urlparse(request.url).hostname} "
+                "- reverifying in the browser"
+            )
+            result = await self._verify_via_service(request.url, spider, reverify=True)
+            if result is None:
+                raise OSError(
+                    f"Browser service unreachable for {request.url} "
+                    "(request will be retried)"
+                )
+            html = result[0]
+            if self._is_blocked(html):
+                raise Exception(f"Still blocked after reverify: {request.url}")
         return html
 
     def _hybrid_fetch_sync(self, request: Request, spider):
@@ -339,7 +357,9 @@ class CloudflareDownloadHandler:
             # fail the request and let Scrapy retry it — never spawn a per-crawl
             # browser: under load ("service busy" looks like "service down")
             # that turned 40 crawls into 40 orphaned Chromes.
-            via_service = await self._verify_via_service(url, spider)
+            via_service = await self._verify_via_service(
+                url, spider, reverify=used_seq is not None
+            )
             if via_service is None:
                 # OSError so RetryMiddleware actually honours the retry this
                 # message promises; a bare Exception is not in
@@ -364,7 +384,7 @@ class CloudflareDownloadHandler:
             cookie_names = ", ".join(sorted(cookies.keys())) or "none"
             logger.info(f"[{key}] Cached {len(cookies)} cookies: {cookie_names}")
 
-    async def _verify_via_service(self, url, spider):
+    async def _verify_via_service(self, url, spider, reverify=False):
         """Verify CF through the warm browser service (one browser shared by all
         crawls). If the service was stopped, bring it back up and retry — so a
         mistakenly-stopped service self-heals instead of every crawl spawning its
@@ -376,6 +396,8 @@ class CloudflareDownloadHandler:
         before capturing the rendered DOM. Useful for JS-heavy SPAs where
         content loads asynchronously after DOMContentLoaded.
         CF_WAIT_TIMEOUT: seconds to wait for the selector (default 10).
+        reverify: the page came back challenged, so the service solves the
+        challenge again instead of reusing the lane's verified page.
         """
         from utils import browser_client
 
@@ -391,6 +413,7 @@ class CloudflareDownloadHandler:
                 session=session_name,
                 wait_selector=wait_selector,
                 wait_timeout=wait_timeout,
+                reverify=reverify,
             )
             if resp is None:
                 # Service down (e.g. someone ran `browser stop`) — restart + retry.
@@ -401,6 +424,7 @@ class CloudflareDownloadHandler:
                         session=session_name,
                         wait_selector=wait_selector,
                         wait_timeout=wait_timeout,
+                        reverify=reverify,
                     )
             return resp
 
@@ -489,6 +513,9 @@ class CloudflareDownloadHandler:
             ("cloudflare" in html_lower and "checking your browser" in html_lower),
             "just a moment" in html_lower and "cloudflare" in html_lower,
             "<title>just a moment...</title>" in html_lower,
+            # Proof-of-work interstitials (nginx hashcash, a hosting CDN):
+            # "Checking your browser..." title, no Cloudflare marker.
+            re.search(r"<title[^>]*>\s*checking your browser", html_lower),
             # "JavaScript is disabled ... verify that you're not a robot. This
             # requires JavaScript." — a CF interstitial that names neither
             # "cloudflare" nor "just a moment", so it slipped past the checks
