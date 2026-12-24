@@ -12,7 +12,11 @@ _CHALLENGE_MARKERS = (
     "checking your browser",
     "just a moment",
     "cf-browser-verification",
-    "/cdn-cgi/challenge-platform",
+    # The challenge page itself, not the passive bot-management script
+    # (/cdn-cgi/challenge-platform/scripts/jsd/...) that sits on ordinary
+    # pages of Cloudflare sites (docs/requests/36).
+    "cf_chl_opt",
+    "/orchestrate/chl_page/",
     "sorry, you have been blocked",
     "attention required",
     "error 1020",
